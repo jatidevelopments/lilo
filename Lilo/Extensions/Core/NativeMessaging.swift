@@ -58,7 +58,7 @@ enum NativeMessaging {
         }
         let appSupport = "\(NSHomeDirectory())/Library/Application Support"
         return [
-            "\(appSupport)/Lilo/NativeMessagingHosts",
+            "\(BuildIdentity.appSupportDirectory)/NativeMessagingHosts", // janis: the fork's own, never the official Lilo's
             "\(appSupport)/Google/Chrome/NativeMessagingHosts",
             "\(appSupport)/Google/Chrome Beta/NativeMessagingHosts",
             "\(appSupport)/Google/Chrome Dev/NativeMessagingHosts",

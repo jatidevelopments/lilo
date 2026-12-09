@@ -42,6 +42,7 @@ enum AgentBrowserConfig {
             .flatMap { id in context.profileManager?.profiles.first { $0.id == id }?.name } ?? "Agents"
         return [
             "lilo": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
+            "app": Bundle.main.bundleIdentifier ?? "", // janis: fork identity (R-F1)
             "features": [
                 "contentBlocker": store.contentBlockerEnabled,
                 "defaultZoom": store.defaultZoom

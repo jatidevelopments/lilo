@@ -508,7 +508,8 @@ run-ui-dev: app
 # question before a send, payment or deletion yes or no at once, and LILO_HEADLESS keeps the app from taking
 # focus, a Dock icon or a visible window: only a Debug build reads them. agent-app sets all three so a run is
 # unattended (CLICKS=deny refuses, HEADLESS=0 keeps the window).
-AGENT_DATA = $(or $(LILO_APP_SUPPORT_DIR),$(HOME)/Library/Application Support/Lilo-Debug)
+# janis: the fork's Debug data folder (BuildIdentity.dataFolderName).
+AGENT_DATA = $(or $(LILO_APP_SUPPORT_DIR),$(HOME)/Library/Application Support/Lilo-Janis-Debug)
 # A fresh Debug profile has agent control off, and the app reads that setting only at launch: it is switched on
 # in the profile's database, which a first launch creates, before the app a client talks to starts.
 agent-app:

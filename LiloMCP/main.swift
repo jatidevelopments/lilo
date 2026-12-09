@@ -10,6 +10,25 @@ let socketPath = URL(fileURLWithPath: BuildIdentity.appSupportDirectory).appendi
 let timeout: TimeInterval = 90
 let newline = Data([0x0A])
 
+/// janis: whoever listens on the socket must be a Lilo Janis build, never the official Lilo that a
+/// LILO_APP_SUPPORT_DIR override or a moved socket could put there.
+let forkIdentifierPrefix = "fr.arouillard.lilo.janis"
+
+func isLiloJanisBundle(_ app: URL) -> Bool {
+    Bundle(url: app)?.bundleIdentifier?.hasPrefix(forkIdentifierPrefix) == true
+}
+
+func peerIsLiloJanis(_ fd: Int32) -> Bool {
+    var pid: pid_t = 0
+    var size = socklen_t(MemoryLayout<pid_t>.size)
+    guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return false }
+    var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+    var url = URL(fileURLWithPath: String(cString: buffer))
+    while url.path != "/", url.pathExtension != "app" { url.deleteLastPathComponent() }
+    return url.pathExtension == "app" && isLiloJanisBundle(url)
+}
+
 func connectToLilo() -> Int32? {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
@@ -22,6 +41,7 @@ func connectToLilo() -> Int32? {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
     }
     guard connected == 0 else { close(fd); return nil }
+    guard peerIsLiloJanis(fd) else { close(fd); return nil }
     var on: Int32 = 1
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     // A frozen Lilo that stops reading must not block the agent's writes, which hold the bridge lock.
@@ -168,7 +188,7 @@ if connection == nil, ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"
     // The app this binary ships in, so a debug build's bridge never opens another build.
     let app = Bundle.main.executableURL.map {
         $0.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    }.flatMap { $0.pathExtension == "app" ? $0 : nil }
+    }.flatMap { $0.pathExtension == "app" && isLiloJanisBundle($0) ? $0 : nil }
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     open.arguments = app.map { ["-g", $0.path] } ?? ["-g", "-b", BuildIdentity.appIdentifier]
@@ -184,8 +204,8 @@ if connection == nil, ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"
 let bridge = Bridge(lilo: connection ?? -1)
 if connection == nil {
     bridge.unavailable = FileManager.default.fileExists(atPath: socketPath)
-        ? "Lilo is not responding: quit and reopen Lilo, then reconnect the lilo MCP server."
-        : "Lilo is not accepting agents: in Lilo, turn on Settings > AI agents > Let agents use Lilo, then reconnect the lilo MCP server."
+        ? "Lilo Janis is not responding: quit and reopen Lilo Janis, then reconnect the lilo MCP server."
+        : "Lilo Janis is not accepting agents: open Lilo Janis and turn on Settings > AI agents > Let agents use Lilo, then reconnect the lilo MCP server."
 }
 
 Thread.detachNewThread {

@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>fr.arouillard.lilo.power</string>
+	<string>fr.arouillard.lilo.janis.power</string>
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/LiloPowerHelper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>fr.arouillard.lilo.power</key>
+		<key>fr.arouillard.lilo.janis.power</key>
 		<true/>
 	</dict>
 	<!-- At boot it undoes what a run cut short left in its state file, then exits when idle. -->
@@ -16,7 +16,7 @@
 	<true/>
 	<key>AssociatedBundleIdentifiers</key>
 	<array>
-		<string>fr.arouillard.lilo</string>
+		<string>fr.arouillard.lilo.janis</string>
 	</array>
 </dict>
 </plist>

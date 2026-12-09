@@ -2,3 +2,6 @@
 
 ENABLE_HARDENED_RUNTIME = YES
 DEAD_CODE_STRIPPING = YES
+
+// janis: no Sparkle key, so the fork never updates itself from the official Lilo feed (AppDelegate.updaterController is nil).
+SPARKLE_PUBLIC_ED_KEY =

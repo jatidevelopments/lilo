@@ -119,7 +119,7 @@ final class LiloMCPTests: XCTestCase {
         try "#!/bin/sh\ntouch '\(launched.path)'\n".write(to: macOS.appending(path: "Shipped"), atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: macOS.appending(path: "Shipped").path)
         try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleExecutable": "Shipped", "CFBundleIdentifier": "fr.arouillard.lilo.tests.shipped", "CFBundlePackageType": "APPL"
+            "CFBundleExecutable": "Shipped", "CFBundleIdentifier": "fr.arouillard.lilo.janis.tests.shipped", "CFBundlePackageType": "APPL"
         ], format: .xml, options: 0).write(to: app.appending(path: "Contents/Info.plist"))
         let shipped = Bundle.main.bundleURL.appending(path: "Contents/MacOS/lilo-mcp")
         guard FileManager.default.isExecutableFile(atPath: shipped.path) else { throw XCTSkip("lilo-mcp ships only in the Xcode-built app") }

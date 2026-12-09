@@ -4,11 +4,12 @@ import Foundation
 /// Shared by the app, `lilo-mcp` and the power helper; Debug's identifier matches LILO_BUNDLE_ID_SUFFIX in project.yml.
 enum BuildIdentity {
     #if DEBUG
-    static let appIdentifier = "fr.arouillard.lilo.debug"
-    static let dataFolderName = "Lilo-Debug"
+    // janis: the fork never shares the official Lilo's data, socket, helper or keychain items.
+    static let appIdentifier = "fr.arouillard.lilo.janis.debug"
+    static let dataFolderName = "Lilo-Janis-Debug"
     #else
-    static let appIdentifier = "fr.arouillard.lilo"
-    static let dataFolderName = "Lilo"
+    static let appIdentifier = "fr.arouillard.lilo.janis"
+    static let dataFolderName = "Lilo-Janis"
     #endif
 
     /// ~/Library/Application Support/<dataFolderName>; a non-empty LILO_APP_SUPPORT_DIR environment

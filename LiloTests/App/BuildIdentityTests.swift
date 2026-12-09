@@ -10,11 +10,11 @@ final class BuildIdentityTests: XCTestCase {
         unsetenv("LILO_APP_SUPPORT_DIR")
         defer { if let override { setenv("LILO_APP_SUPPORT_DIR", override, 1) } else { unsetenv("LILO_APP_SUPPORT_DIR") } }
 
-        XCTAssertEqual(BuildIdentity.appIdentifier, "fr.arouillard.lilo.debug")
+        XCTAssertEqual(BuildIdentity.appIdentifier, "fr.arouillard.lilo.janis.debug")
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        XCTAssertEqual(BuildIdentity.appSupportDirectory, support.appending(path: "Lilo-Debug").path)
-        XCTAssertEqual(AgentControl.defaultSocketURL.deletingLastPathComponent().lastPathComponent, "Lilo-Debug")
-        XCTAssertEqual(PowerHelperIdentity.machService, "fr.arouillard.lilo.debug.power")
+        XCTAssertEqual(BuildIdentity.appSupportDirectory, support.appending(path: "Lilo-Janis-Debug").path)
+        XCTAssertEqual(AgentControl.defaultSocketURL.deletingLastPathComponent().lastPathComponent, "Lilo-Janis-Debug")
+        XCTAssertEqual(PowerHelperIdentity.machService, "fr.arouillard.lilo.janis.debug.power")
 
         setenv("LILO_APP_SUPPORT_DIR", "/tmp/lilo-elsewhere", 1)
         XCTAssertEqual(BuildIdentity.appSupportDirectory, "/tmp/lilo-elsewhere")

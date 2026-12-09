@@ -8,8 +8,8 @@ Usage: scripts/build-app.sh [debug|release] [install] [notarize]
 
 Arguments:
   debug|release   Select the Xcode configuration to build. Defaults to debug.
-  install         Copy the exported app into place: a release replaces /Applications/Lilo.app,
-                  where the DMG installs it; a debug build goes to ~/Applications/Lilo.app.
+  install         Copy the exported app into place: a release replaces /Applications/Lilo Janis.app
+                  after backing up the old app and its data; a debug build goes to ~/Applications/Lilo Janis Debug.app.
                   Builds this Mac's architecture only, unless notarizing.
   notarize        Submit the exported release app to notarytool, wait, and staple.
 
@@ -233,13 +233,31 @@ if [ "$INSTALL" = true ]; then
     # A release shares its identity and data with the DMG's copy: one copy, in its place, so macOS never
     # opens links or Spotlight results with the other.
     if [ "$CONFIG" = "release" ]; then
-        INSTALLED="/Applications/Lilo.app"
-        STRAY="$HOME/Applications/Lilo.app"
-        if [ "$(defaults read "$STRAY/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "fr.arouillard.lilo" ]; then
+        # janis: its own app name, so installing never replaces the official Lilo.
+        INSTALLED="/Applications/Lilo Janis.app"
+        STRAY="$HOME/Applications/Lilo Janis.app"
+        if [ "$(defaults read "$STRAY/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "fr.arouillard.lilo.janis" ]; then
             echo "warning: $STRAY is another release copy of Lilo; remove it so macOS only opens $INSTALLED" >&2
         fi
     else
-        INSTALLED="$HOME/Applications/Lilo.app"
+        INSTALLED="$HOME/Applications/Lilo Janis Debug.app" # janis
+    fi
+    # janis: only ever replaces a Lilo Janis build, and a release keeps the previous app and data (R-F2).
+    if [ -e "$INSTALLED" ]; then
+        case "$(defaults read "$INSTALLED/Contents/Info" CFBundleIdentifier 2>/dev/null)" in
+            fr.arouillard.lilo.janis*) ;;
+            *) echo "error: $INSTALLED is not a Lilo Janis build; not replacing it" >&2; exit 1 ;;
+        esac
+        if pgrep -f "$INSTALLED/Contents/MacOS/" >/dev/null; then
+            echo "error: quit $(basename "$INSTALLED" .app) first: its data is copied before the update" >&2; exit 1
+        fi
+        if [ "$CONFIG" = "release" ]; then
+            DATA="$HOME/Library/Application Support/Lilo-Janis"
+            rm -rf "$INSTALLED.previous" "$DATA.previous"
+            ditto "$INSTALLED" "$INSTALLED.previous"
+            [ -d "$DATA" ] && cp -cR "$DATA" "$DATA.previous"
+            echo "Backed up: $INSTALLED.previous and $DATA.previous (scripts/janis-rollback.sh restores them)"
+        fi
     fi
     rm -rf "$INSTALLED"
     mkdir -p "$(dirname "$INSTALLED")"

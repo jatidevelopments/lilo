@@ -81,7 +81,7 @@
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
-            <string>fr.arouillard.lilo.web</string>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER).web</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>http</string>

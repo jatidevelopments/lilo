@@ -24,9 +24,9 @@ targets:
       base:
         INFOPLIST_FILE: Lilo/Info.plist
         # Empty in Release; .debug in Debug, and .tests for make's test host (see configs below).
-        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)
+        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.janis$(LILO_BUNDLE_ID_SUFFIX) # janis: own identity
         PRODUCT_NAME: Lilo
-        LILO_APP_NAME: Lilo
+        LILO_APP_NAME: Lilo Janis # janis
         # Icon Composer file: actool turns it into Assets.car (Liquid Glass appearances) plus AppIcon.icns.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # libghostty-vt bundles C++ (simdutf, highway). The header room takes the dyld environment of LiloFork.
@@ -42,12 +42,12 @@ targets:
           # Matches BuildIdentity.appIdentifier; make's test targets override it with .tests.
           LILO_BUNDLE_ID_SUFFIX: .debug
           # Named apart in Privacy & Security and the Dock, where it would sit beside the installed Lilo.
-          LILO_APP_NAME: Lilo Debug
+          LILO_APP_NAME: Lilo Janis Debug # janis
           # Each build ships only the launch daemon its PowerHelperIdentity registers.
-          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.power.plist
+          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.janis.power.plist
         Release:
           CODE_SIGN_ENTITLEMENTS: Lilo/Lilo.entitlements
-          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.debug.power.plist
+          EXCLUDED_SOURCE_FILE_NAMES: fr.arouillard.lilo.janis.debug.power.plist
     dependencies:
       - package: GRDB
         product: GRDB
@@ -79,12 +79,12 @@ targets:
       # Build products of make ui-build / bridge-gen; gitignored, so a fresh checkout may lack them.
       - path: Lilo/Generated
         optional: true
-      - path: LiloPowerHelper/fr.arouillard.lilo.power.plist
+      - path: LiloPowerHelper/fr.arouillard.lilo.janis.power.plist
         buildPhase:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchDaemons
-      - path: LiloPowerHelper/fr.arouillard.lilo.debug.power.plist
+      - path: LiloPowerHelper/fr.arouillard.lilo.janis.debug.power.plist
         buildPhase:
           copyFiles:
             destination: wrapper
@@ -133,7 +133,7 @@ targets:
     configFiles: *configFiles
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.power-helper
+        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.janis.power-helper # janis
         PRODUCT_NAME: LiloPowerHelper
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
@@ -153,7 +153,7 @@ targets:
     configFiles: *configFiles
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.mcp
+        PRODUCT_BUNDLE_IDENTIFIER: fr.arouillard.lilo.janis.mcp # janis
         PRODUCT_NAME: lilo-mcp
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
