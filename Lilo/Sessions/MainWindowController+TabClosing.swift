@@ -52,7 +52,9 @@ extension MainWindowController {
             ?? tabManager.prepareTabRuntime(url: url, nativeConfiguration: nativeConfiguration)
 
         do {
-            try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate && isShown))
+            try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate && isShown),
+                                    structureCommitted: false,
+                                    awaitsInitialNavigation: isShown && (url?.scheme != "about" || adoptedEngine != nil))
             if let sidebarSection, let sidebarIndex {
                 try applyBrowserCommand(.moveSidebarItem(
                     spaceId: spaceId,

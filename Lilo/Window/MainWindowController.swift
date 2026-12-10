@@ -226,7 +226,7 @@ final class MainWindowController: NSWindowController {
     /// Pages awaiting a tab-share picker choice from the chrome UI, keyed by request id.
     var pendingTabSharePickerRequests: [String: (requester: WKWebView?, wantsAudio: Bool, continuation: CheckedContinuation<TabSharePickerChoice, Never>)] = [:]
     /// Opaque native frame between the content web view and the chrome overlay. Click-through.
-    var pendingBlankTabDedupe: Set<UUID> = []
+    var pendingTabDedupe: Set<UUID> = []
     var windowFrameView: WindowFrameView?
     /// Under everything while the shown Space is made of glass; the frame above it turns translucent.
     var glassView: NSGlassEffectView?
@@ -535,7 +535,7 @@ final class MainWindowController: NSWindowController {
     }
 
     @discardableResult
-    func applyBrowserCommand(_ command: BrowserCommand, structureCommitted: Bool) throws -> BrowserChangeSet {
+    func applyBrowserCommand(_ command: BrowserCommand, structureCommitted: Bool, awaitsInitialNavigation: Bool = false) throws -> BrowserChangeSet {
         // A terminal closed for good takes its saved screen along, shown or not.
         var closingTerminal: UUID?
         if case let .closeTab(_, tabId) = command, tabManager.tab(for: tabId)?.kind == .terminal { closingTerminal = tabId }
@@ -555,10 +555,11 @@ final class MainWindowController: NSWindowController {
         if case let .createTab(spaceId, tab, _) = command, tab.kind == .web {
             context.agentControl.janisScheduleRule(for: tab.id)
             if let space = context.spaceManager?.space(with: spaceId), !space.isPrivate, space.autoDedupe == true {
-                if tab.url == nil { pendingBlankTabDedupe.insert(tab.id) } else { scheduleAutomaticDedupe(tab.id) }
+                if tab.url == nil || awaitsInitialNavigation { pendingTabDedupe.insert(tab.id) }
+                if tab.url != nil && !awaitsInitialNavigation { scheduleAutomaticDedupe(tab.id) }
             }
         } else if case let .closeTab(_, tabId) = command {
-            pendingBlankTabDedupe.remove(tabId)
+            pendingTabDedupe.remove(tabId)
         }
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
         if let deletedTabs {

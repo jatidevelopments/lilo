@@ -151,7 +151,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
         switch event {
         case .committed:
             recordVisit(of: tab, state: updatedTab)
-            if let url = updatedTab?.url, url.scheme != "about", pendingBlankTabDedupe.remove(tab.id) != nil {
+            if let url = updatedTab?.url, url.scheme != "about", pendingTabDedupe.remove(tab.id) != nil {
                 scheduleAutomaticDedupe(tab.id)
             }
         case .finished:
