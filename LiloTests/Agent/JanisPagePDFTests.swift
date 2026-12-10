@@ -25,4 +25,28 @@ final class JanisPagePDFTests: AgentToolTestCase {
         }
         XCTAssertTrue(pdf.string?.contains("Second printed page") == true)
     }
+
+    func testPagePDFWaitReportsBusyWhenLoadDoesNotFinish() async throws {
+        let resume = DispatchSemaphore(value: 0)
+        let server = try await TinyHTTPServer { _ in
+            _ = resume.wait(timeout: .now() + 5)
+            return ("200 OK", ["Content-Type: text/html"], Data("<p>Finished</p>".utf8))
+        }
+        defer {
+            resume.signal()
+            withExtendedLifetime(server) {}
+        }
+        let number = try await newAgentTab()
+        let engine = try engine(forTab: number)
+        engine.loadURL(try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
+        let loading = await pollUntil { engine.wkWebView.isLoading }
+        XCTAssertTrue(loading)
+        do {
+            try await AgentTools.waitForPDFPage(engine.wkWebView, timeout: .zero)
+            XCTFail("Expected a busy error")
+        } catch let error as AgentToolError {
+            XCTAssertEqual(error.code, JanisToolCode.busy.rawValue)
+            XCTAssertEqual(error.message, "Page is still loading")
+        }
+    }
 }

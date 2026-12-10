@@ -8,10 +8,9 @@ Liste les espaces et onglets accessibles dans les profils en mode Navigateur ent
 
 Imprime la page cible au format PDF A4 dans Téléchargements/lilo et renvoie le chemin du fichier.
 
-| Paramètre | Type | Défaut | Description |
+| Paramètre | Type | Requis | Description |
 | --- | --- | --- | --- |
-| `tabId` | entier | requis | Identifiant de l’onglet cible. |
-
+| `tabId` | `integer` | oui | Identifiant de l’onglet cible. |
 
 ### `tabs_context_mcp` [#tabs_context_mcp]
 
