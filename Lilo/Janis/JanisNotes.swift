@@ -141,6 +141,16 @@ struct JanisNotes: Sendable {
         }
     }
 
+    func recover(_ text: String, from path: String) throws -> String {
+        _ = try components(path)
+        let stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let recovered = stem + " (Recovered " + UUID().uuidString + ").md"
+        try withParent(recovered) { directory, name in
+            try replace(Data(text.utf8), directory: directory, name: name, base: nil)
+        }
+        return recovered
+    }
+
     enum WriteMode: String, Sendable {
         case create, append
     }

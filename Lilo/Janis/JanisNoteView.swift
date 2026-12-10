@@ -39,7 +39,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
 
         saveButton.target = self
         saveButton.action = #selector(save)
-        saveButton.isEnabled = base != nil
+        saveButton.isEnabled = editor.isEditable
         let controls = NSStackView(views: [saveButton, status])
         let content = NSStackView(views: [controls, scroll(editor), scroll(preview)])
         content.orientation = .vertical
@@ -102,15 +102,38 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
         status.stringValue = "conflict · " + "Choose the version to save.".localized
     }
 
+    private func offerRecovery() {
+        showConflict()
+        guard let window = unsafe window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Choose the version to save.".localized
+        alert.addButton(withTitle: "Keep Draft".localized)
+        alert.addButton(withTitle: "Save as New Note".localized)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn else { return }
+            do {
+                let recovered = try self.store.recover(self.editor.string, from: self.path)
+                self.drafts.removeObject(forKey: self.draftKey)
+                self.editor.isEditable = false
+                self.saveButton.isEnabled = false
+                self.status.stringValue = recovered
+                self.openLink(recovered)
+            } catch {
+                self.showConflict()
+            }
+        }
+    }
+
     @objc private func save() {
-        guard let base else { return }
+        guard let base else { offerRecovery(); return }
         do {
             self.base = try store.save(editor.string, path: path, base: base)
             drafts.removeObject(forKey: draftKey)
             status.stringValue = ""
         } catch {
             showConflict()
-            guard let window = unsafe window, let current = try? store.read(path) else { return }
+            guard let current = try? store.read(path) else { offerRecovery(); return }
+            guard let window = unsafe window else { return }
             let alert = NSAlert()
             alert.messageText = "Choose the version to save.".localized
             alert.addButton(withTitle: "Keep Draft".localized)

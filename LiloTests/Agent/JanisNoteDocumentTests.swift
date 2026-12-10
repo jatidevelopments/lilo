@@ -80,6 +80,14 @@ final class JanisNoteDocumentTests: XCTestCase {
         return nil
     }
 
+    func testMissingNoteCanBeRecoveredWithoutRecreatingOriginal() throws {
+        try withVault { vault in
+            let recovered = try vault.recover("draft", from: "Missing/Note.md")
+            XCTAssertEqual(try vault.read(recovered).text, "draft")
+            XCTAssertThrowsError(try vault.read("Missing/Note.md"))
+        }
+    }
+
     func testConcurrentReplacementPreservesDisplacedBytes() throws {
         try withVault { vault in
             let file = vault.root.appendingPathComponent("Note.md")
