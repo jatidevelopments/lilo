@@ -245,19 +245,25 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
         alert.addButton(withTitle: "Use File Version".localized)
         alert.addButton(withTitle: "Save Draft Over File".localized)
         alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response != .alertFirstButtonReturn else { return }
-            self.base = current
+            guard let self, response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { return }
             if response == .alertThirdButtonReturn {
+                self.base = current
                 self.save()
                 return
             }
             self.editor.isEditable = false
             self.saveButton.isEnabled = false
+            let store = self.store, path = self.path
             Task {
+                defer { self.editor.isEditable = true; self.saveButton.isEnabled = true }
+                let latest = await Task.detached { try? store.read(path) }.value
+                guard latest == current else {
+                    self.offerConflict(latest)
+                    return
+                }
+                self.base = current
                 await self.clearDraft()
                 self.editor.string = current.text
-                self.editor.isEditable = true
-                self.saveButton.isEnabled = true
                 self.status.stringValue = ""
                 self.updatePreview()
             }
