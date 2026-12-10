@@ -61,13 +61,13 @@ final class ReportsIndexTests: XCTestCase {
             try index.access { db in
                 // The CLI's family state query and comments_of query.
                 let states = try ReportsIndex.rows(db, "SELECT path, opened, done FROM state") { row in
-                    [ReportsIndex.string(row, 0), String(unsafe sqlite3_column_double(row, 1)), String(unsafe sqlite3_column_double(row, 2))]
+                    [ReportsIndex.string(row, 0), String(row.double(1)), String(row.double(2))]
                 }
                 XCTAssertEqual(states, [[path, "2.0", "3.0"]])
                 let comments = try ReportsIndex.rows(db, """
                     SELECT id,page,body,created,path FROM comments WHERE path IN (?) ORDER BY created
                     """, [.text(path)]) { row in
-                    [String(unsafe sqlite3_column_int64(row, 0)), String(unsafe sqlite3_column_int64(row, 1)),
+                    [String(row.integer(0)), String(row.integer(1)),
                      ReportsIndex.string(row, 2), ReportsIndex.string(row, 4)]
                 }
                 XCTAssertEqual(comments, [["1", "2", "From CLI", path], ["-456", "3", "From Lilo", path]])

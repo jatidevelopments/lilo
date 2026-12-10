@@ -23,14 +23,37 @@ struct ReportsIndex: Sendable {
         case text(String), integer(Int64), number(Double)
     }
 
-    func access<T>(writing: Bool = false, _ body: (OpaquePointer) throws -> T) throws -> T {
-        var connection: OpaquePointer?
-        let code = unsafe sqlite3_open_v2(url.path, &connection, writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY, nil)
-        defer { if let connection { _ = unsafe sqlite3_close(connection) } }
+    @safe
+    struct Connection: ~Copyable {
+        fileprivate let pointer: OpaquePointer
+    }
+
+    @safe
+    struct Row: ~Copyable {
+        fileprivate let pointer: OpaquePointer
+
+        func double(_ column: Int32) -> Double {
+            unsafe sqlite3_column_double(pointer, column)
+        }
+
+        func integer(_ column: Int32) -> Int64 {
+            unsafe sqlite3_column_int64(pointer, column)
+        }
+
+        func optionalDouble(_ column: Int32) -> Double? {
+            unsafe sqlite3_column_type(pointer, column) == SQLITE_NULL ? nil : double(column)
+        }
+    }
+
+    func access<T>(writing: Bool = false, _ body: (borrowing Connection) throws -> T) throws -> T {
+        var handle: OpaquePointer?
+        let code = unsafe sqlite3_open_v2(url.path, &handle, writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY, nil)
+        defer { if let connection = unsafe handle { _ = unsafe sqlite3_close(connection) } }
         if code == SQLITE_CANTOPEN { throw Failure.notFound }
         try Self.check(code)
-        guard let connection else { throw Failure.conflict }
-        try Self.check(unsafe sqlite3_busy_timeout(connection, timeout))
+        guard let pointer = unsafe handle else { throw Failure.conflict }
+        try Self.check(unsafe sqlite3_busy_timeout(pointer, timeout))
+        let connection = unsafe Connection(pointer: pointer)
         try Self.run(connection, writing ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             let result = try body(connection)
@@ -49,13 +72,13 @@ struct ReportsIndex: Sendable {
     }
 
     static func rows<T>(
-        _ db: OpaquePointer, _ sql: String, _ values: [Value] = [], read: (OpaquePointer) -> T
+        _ db: borrowing Connection, _ sql: String, _ values: [Value] = [], read: (borrowing Row) -> T
     ) throws -> [T] {
         var statement: OpaquePointer?
-        let code = unsafe sqlite3_prepare_v2(db, sql, -1, &statement, nil)
-        defer { if let statement { _ = unsafe sqlite3_finalize(statement) } }
+        let code = unsafe sqlite3_prepare_v2(db.pointer, sql, -1, &statement, nil)
+        defer { if let statement = unsafe statement { _ = unsafe sqlite3_finalize(statement) } }
         try check(code)
-        guard let statement else { throw Failure.conflict }
+        guard let statement = unsafe statement else { throw Failure.conflict }
         for (index, value) in values.enumerated() {
             let parameter = Int32(index + 1)
             switch value {
@@ -73,20 +96,20 @@ struct ReportsIndex: Sendable {
             let next = unsafe sqlite3_step(statement)
             if next == SQLITE_DONE { return result }
             try check(next, expected: SQLITE_ROW)
-            result.append(read(statement))
+            result.append(read(unsafe Row(pointer: statement)))
         }
     }
 
-    static func run(_ db: OpaquePointer, _ sql: String, _ values: [Value] = []) throws {
+    static func run(_ db: borrowing Connection, _ sql: String, _ values: [Value] = []) throws {
         _ = try rows(db, sql, values) { _ in () }
     }
 
-    static func string(_ row: OpaquePointer, _ column: Int32) -> String {
-        guard let bytes = unsafe sqlite3_column_text(row, column) else { return "" }
-        return unsafe (String(bytes: UnsafeBufferPointer(start: bytes, count: Int(sqlite3_column_bytes(row, column))), encoding: .utf8) ?? "")
+    static func string(_ row: borrowing Row, _ column: Int32) -> String {
+        guard let bytes = unsafe sqlite3_column_text(row.pointer, column) else { return "" }
+        return unsafe (String(bytes: UnsafeBufferPointer(start: bytes, count: Int(sqlite3_column_bytes(row.pointer, column))), encoding: .utf8) ?? "")
     }
 
-    private static func requireReport(_ db: OpaquePointer, path: String) throws {
+    private static func requireReport(_ db: borrowing Connection, path: String) throws {
         let exists = try rows(db, "SELECT 1 FROM docs WHERE path=? UNION SELECT 1 FROM versions WHERE path=?", [.text(path), .text(path)]) { _ in true }
         guard !exists.isEmpty else { throw Failure.notFound }
     }
@@ -111,7 +134,7 @@ struct ReportsIndex: Sendable {
         }
         try access(writing: true) { db in
             let existing = try Self.rows(db, "SELECT path,page,body FROM comments WHERE id=?", [.integer(operation)]) { row in
-                Self.string(row, 0) == path && (unsafe sqlite3_column_int64(row, 1)) == page && Self.string(row, 2) == body
+                Self.string(row, 0) == path && row.integer(1) == page && Self.string(row, 2) == body
             }
             if let matches = existing.first {
                 guard matches else { throw Failure.conflict }
@@ -203,7 +226,7 @@ extension ReportsIndex {
         return try document(path: family.current.path, reference: family.reference)
     }
 
-    private func verifyApproved(_ entry: Entry?, db: OpaquePointer) throws {
+    private func verifyApproved(_ entry: Entry?, db: borrowing Connection) throws {
         guard let entry else { return }
         guard try families(db).contains(where: { $0.current == entry }) else { throw Failure.conflict }
     }
@@ -215,10 +238,10 @@ extension ReportsIndex {
         }
     }
 
-    private func families(_ db: OpaquePointer, baseline: Double? = nil) throws -> [Family] {
-        let read: (OpaquePointer) -> Entry = { row in
-            Entry(path: Self.string(row, 0), date: unsafe sqlite3_column_double(row, 1), title: Self.string(row, 2),
-                  pages: unsafe Int(sqlite3_column_int64(row, 3)), hash: Self.string(row, 4))
+    private func families(_ db: borrowing Connection, baseline: Double? = nil) throws -> [Family] {
+        let read: (borrowing Row) -> Entry = { row in
+            Entry(path: Self.string(row, 0), date: row.double(1), title: Self.string(row, 2),
+                  pages: Int(row.integer(3)), hash: Self.string(row, 4))
         }
         let current = try Self.rows(db, "SELECT path,mtime,title,pages,hash FROM docs WHERE shown=1", read: read)
         let history = try Self.rows(db, "SELECT path,mtime,title,pages,hash FROM versions", read: read)
@@ -238,11 +261,11 @@ extension ReportsIndex {
         let familyIDs = first.mapValues { Self.reportID(path: (live[$0.key] ?? $0).path) }
         let groups = Dictionary(grouping: keys) { familyIDs[$0, default: ""] }
         let states = try Self.rows(db, "SELECT path,opened,done FROM state") { row in
-            (Self.string(row, 0), (unsafe sqlite3_column_type(row, 1) == SQLITE_NULL ? nil : unsafe sqlite3_column_double(row, 1),
-                                  unsafe sqlite3_column_type(row, 2) == SQLITE_NULL ? nil : unsafe sqlite3_column_double(row, 2)))
+            (Self.string(row, 0), (row.optionalDouble(1),
+                                  row.optionalDouble(2)))
         }
         let counts = try Self.rows(db, "SELECT path,count(*) FROM comments GROUP BY path") {
-            (Self.string($0, 0), unsafe Int(sqlite3_column_int64($0, 1)))
+            (Self.string($0, 0), Int($0.integer(1)))
         }
         let stateByPath = Dictionary(uniqueKeysWithValues: states)
         let countByPath = Dictionary(uniqueKeysWithValues: counts)

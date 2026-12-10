@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 struct ReportsDocument {
     struct Version {
@@ -92,8 +91,8 @@ extension ReportsIndex {
     func document(path: String, reference: ReportsDocument.Reference? = nil) throws -> ReportsDocument {
         try access { db in
             let argument: [Value] = [.text(path)]
-            let readVersion: (OpaquePointer) -> ReportsDocument.Version = {
-                .init(hash: Self.string($0, 0), date: unsafe sqlite3_column_double($0, 1), title: Self.string($0, 2))
+            let readVersion: (borrowing Row) -> ReportsDocument.Version = {
+                .init(hash: Self.string($0, 0), date: $0.double(1), title: Self.string($0, 2))
             }
             let original = URL(fileURLWithPath: path)
             let live = try Self.rows(db, "SELECT hash,mtime,title FROM docs WHERE path=? AND shown=1", argument, read: readVersion).first
@@ -128,7 +127,7 @@ extension ReportsIndex {
             let marks = paths.map { _ in "?" }.joined(separator: ",")
             let arguments = paths.map(Value.text)
             let state = try Self.rows(db, "SELECT MAX(opened),MAX(done) FROM state WHERE path IN (\(marks))", arguments) { row in
-                (unsafe sqlite3_column_double(row, 0), unsafe sqlite3_column_double(row, 1))
+                (row.double(0), row.double(1))
             }.first ?? (0, 0)
             let baseline = UserDefaults(suiteName: "local.reports.viewer")?.double(forKey: "baseline") ?? 0
             let status = state.1 >= version.date ? "done" : ((state.0 == 0 ? baseline : state.0) < version.date ? "unread" : "read")
