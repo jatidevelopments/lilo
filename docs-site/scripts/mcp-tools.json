@@ -1,4 +1,5 @@
 {
+  "context_summary": "Returns the active visible Space, open tabs and up to ten recent public page visits.",
   "notes_search": "Searches Markdown paths and contents in the configured Vault.",
   "note_read": "Reads a Vault-relative Markdown file.",
   "note_write": "Creates or appends to a Markdown file after approval, with a UUID for retries.",

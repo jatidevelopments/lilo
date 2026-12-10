@@ -11,7 +11,7 @@ enum JanisAgentPolicy {
         "notes_search": .read, "note_read": .read, "note_write": .consequential,
         "reports_search": .read, "report_open": .read, "report_status": .read,
         "report_comment": .consequential, "report_share_link": .read,
-        "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,
+        "context_summary": .metadata, "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,
         "browser_config": .metadata, "list_connected_browsers": .metadata,
         "download": .read, "page_pdf": .read, "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
         "read_console_messages": .read, "read_network_requests": .read, "network_response": .read,

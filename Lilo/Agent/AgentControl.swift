@@ -21,6 +21,22 @@ final class AgentControl {
     var janisRulesFileOverride: URL?
     var janisRules = JanisRules()
     var janisRulesWarning: String?
+    struct ContextVisit {
+        let tabId: UUID?
+        let url: String
+        let title: String
+        let date: Date
+    }
+
+    private(set) var janisContextVisits: [UUID: [ContextVisit]] = [:]
+
+    func janisRecordContextVisit(spaceId: UUID, tabId: UUID?, url: URL, title: String) {
+        guard context?.spaceManager?.space(with: spaceId)?.isPrivate == false else { return }
+        var visits = janisContextVisits[spaceId, default: []]
+        visits.insert(.init(tabId: tabId, url: url.absoluteString, title: title, date: .now), at: 0)
+        janisContextVisits[spaceId] = Array(visits.prefix(100))
+    }
+
     var janisPendingRuleTabs: [UUID: Date] = [:]
     var janisRuleSweepRunning = false
 

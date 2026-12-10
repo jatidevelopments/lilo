@@ -168,10 +168,9 @@ extension MainWindowController: WKWebViewTab.Delegate {
         tab.visitTitleUpdates = nil
         // Check the visiting tab's own space, which may be a background one; a popup's visit counts as its opener's.
         let visitingTab = state ?? pagePopups[tab.id].flatMap { tabManager.tab(for: $0.openerTabId) }
-        let isPublicSpace = (visitingTab?.spaceId ?? littleWindows[tab.id]?.spaceId)
-            .flatMap { context.spaceManager?.space(with: $0) }.map { !$0.isPrivate } ?? false
+        let spaceId = visitingTab?.spaceId ?? littleWindows[tab.id]?.spaceId
         let isProtected = visitingTab.flatMap { tabManager.protectingFolder(of: $0) } != nil
-        guard isPublicSpace, !isProtected, let history = profileContext?.history, let url = tab.currentURL, !url.absoluteString.isEmpty,
+        guard let spaceId, context.spaceManager?.space(with: spaceId)?.isPrivate == false, !isProtected, let history = profileContext?.history, let url = tab.currentURL, !url.absoluteString.isEmpty,
               url.scheme == "https" || url.scheme == "http" else { return }
         // A page a terminal's link opened in a peek remembers which terminal: folder and branch.
         let openedFrom = pagePopups[tab.id].flatMap { tabManager.tab(for: $0.openerTabId) }
@@ -180,6 +179,7 @@ extension MainWindowController: WKWebViewTab.Delegate {
                 let folder = opener.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
                 return [folder, opener.gitBranch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             }
+        context.agentControl.janisRecordContextVisit(spaceId: spaceId, tabId: visitingTab?.id, url: url, title: tab.currentTitle ?? "")
         history.scheduleRecordVisit(url: url.absoluteString, title: tab.currentTitle ?? "", openedFrom: openedFrom)
         tab.visitTitleUpdates = (url.absoluteString, 5, renamableUntil)
     }

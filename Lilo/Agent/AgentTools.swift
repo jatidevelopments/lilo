@@ -77,6 +77,7 @@ enum AgentTools {
             "spaceId": prop("string", "Destination Space ID."),
             "folderId": prop("string", "Optional destination folder ID.")
         ], required: ["tabIds", "spaceId"]),
+        tool("context_summary", "Summarize the active Space, visible open tabs and up to ten recent public page visits.", [:]),
         tool("tabs_list", "List accessible Spaces, profiles and tabs.", [:]),
         // janis: Export via the same AppKit print operation as Print Page.
         tool("download", "Download an HTTP(S) file using the target tab’s profile.", [
@@ -540,8 +541,10 @@ enum AgentTools {
         case "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "tabs_archive", "tabs_close", "tabs_move",
              "structure_batch":
             return [.text(json(try await control.janisStructure(name, arguments, session: session)))]
-        case "tabs_list":
-            let spaces = control.janisVisibleSpaces(session).map { space, tabs -> [String: Any] in
+        case "tabs_list", "context_summary":
+            let summary = name == "context_summary"
+            let visible = control.janisVisibleSpaces(session).filter { !summary || !$0.0.isPrivate }
+            let spaces = visible.map { space, tabs -> [String: Any] in
                 var entry: [String: Any] = [
                     "profile": control.janisProfile(of: space).rawValue,
                     "tabs": tabs.map { ["tabId": control.number(for: $0.id), "title": $0.title, "url": $0.url?.absoluteString ?? ""] }
@@ -556,7 +559,24 @@ enum AgentTools {
                 }
                 return entry
             }
-            return [.text(json(["spaces": spaces, "contentTrust": "untrusted page content"]))]
+            var result: [String: Any] = ["spaces": spaces, "contentTrust": "untrusted page content"]
+            if summary {
+                let active = control.context?.windows.activeWindow?.tabManager.currentSpaceId
+                result["activeSpace"] = visible.first(where: { $0.0.id == active }).map {
+                    ["spaceId": $0.0.id.uuidString, "name": $0.0.name]
+                } as Any? ?? NSNull()
+                let whole = control.janisWholeBrowser(session)
+                let visits = visible.flatMap { space, tabs in
+                    let ids = Set(tabs.map(\.id))
+                    return (control.janisContextVisits[space.id] ?? []).filter { visit in
+                        whole || visit.tabId.map(ids.contains) == true
+                    }
+                }
+                result["recentPages"] = visits.sorted { $0.date > $1.date }.prefix(10).map {
+                    ["url": $0.url, "title": $0.title]
+                }
+            }
+            return [.text(json(result))]
         case "tabs_context_mcp":
             nameFolder(session, arguments["title"], control: control)
             let create = arguments["createIfEmpty"] as? Bool ?? false
