@@ -164,7 +164,8 @@ final class JanisDownloadTests: AgentToolTestCase {
     func testDownloadF3CancellationRemovesPartialFile() async throws {
         let filename = "\(UUID()).bin"
         let data = Data(repeating: 42, count: 50 * 1024 * 1024)
-        let server = try await TinyHTTPServer { _ in
+        let releaseBody = DispatchSemaphore(value: 0)
+        let server = try await TinyHTTPServer(afterFirstChunk: { _ = releaseBody.wait(timeout: .now() + 10) }) { _ in
             ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\(filename)"], data)
         }
         let tab = try await newAgentTab()
@@ -181,6 +182,7 @@ final class JanisDownloadTests: AgentToolTestCase {
             Task { await manager.cancel(id: id, in: store) }
         }
         defer {
+            releaseBody.signal()
             manager.removeObserver(observer)
             if let destination { try? FileManager.default.removeItem(atPath: destination) }
         }

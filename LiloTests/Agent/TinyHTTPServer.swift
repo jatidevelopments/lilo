@@ -23,7 +23,8 @@ final class TinyHTTPServer: @unchecked Sendable {
         }
     }
 
-    init(respond: @escaping @Sendable (String) -> Response) async throws {
+    init(afterFirstChunk: (@Sendable () -> Void)? = nil,
+         respond: @escaping @Sendable (String) -> Response) async throws {
         let listener = try NWListener(using: .tcp, on: .any)
         self.listener = listener
         let accepted = OSAllocatedUnfairLock(initialState: 0)
@@ -35,7 +36,15 @@ final class TinyHTTPServer: @unchecked Sendable {
                 let response = respond(String(decoding: data ?? Data(), as: UTF8.self))
                 let head = (["HTTP/1.1 \(response.status)"] + response.headers + ["Content-Length: \(response.body.count)", "Connection: close", "", ""])
                     .joined(separator: "\r\n")
-                connection.send(content: Data(head.utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                if let afterFirstChunk, response.body.count > 65_536 {
+                    connection.send(content: Data(head.utf8) + response.body.prefix(65_536), completion: .contentProcessed { error in
+                        guard error == nil else { connection.cancel(); return }
+                        afterFirstChunk()
+                        connection.send(content: Data(response.body.dropFirst(65_536)), completion: .contentProcessed { _ in connection.cancel() })
+                    })
+                } else {
+                    connection.send(content: Data(head.utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                }
             }
         }
         let ready = AsyncStream<UInt16> { continuation in
