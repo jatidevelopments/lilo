@@ -172,7 +172,7 @@ final class ReportsDocumentView: NSView {
     @objc private func showComments() {
         perform {
             let document = try index.document(path: reference.path, reference: reference)
-            guard let window else { return }
+            guard let window = unsafe window else { return }
             let alert = NSAlert()
             alert.messageText = "Comments".localized
             alert.informativeText = document.comments.joined(separator: "\n\n")
