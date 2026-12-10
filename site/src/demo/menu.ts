@@ -213,6 +213,7 @@ export const demoMenus: DemoMenuItem[] = [
     separator,
     command("Open Location…", "location", "location.open", "⌘L"),
     mac("Open File…", "file.open"),
+    mac("Open Reports Document…"),
     command("Open as Tab", "openAsTab", "page.openAsTab", "⌘O"),
     separator,
     command("Close Tab", "closeTab", "tab.close", "⌘W"),
