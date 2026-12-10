@@ -297,7 +297,7 @@ enum AgentTools {
         _ name: String, arguments: [String: Any], level: JanisAgentPolicy.Level, session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
         guard arguments["tabId"] == nil else { throw JanisNotes.Failure.unsupported }
-        let notes = JanisNotes()
+        let notes = control.janisNotes
         let path = arguments["path"] as? String ?? ""
         let query = arguments["query"] as? String ?? ""
         control.followConversation(session)
@@ -306,7 +306,8 @@ enum AgentTools {
         let profile = control.janisProfile(id: profileId)
         AgentCallSent.current?.profile = profile.rawValue
         let write = level == .consequential
-        if write && (profile == .personal || spaceId.flatMap { control.context?.spaceManager?.space(with: $0)?.isPrivate } == true) {
+        let privateSpace = control.context?.spaceManager?.space(with: spaceId)?.isPrivate == true
+        if write && (profile == .personal || privateSpace) {
             throw JanisAgentPolicy.personalConsequential
         }
         let mode = (arguments["mode"] as? String).flatMap(JanisNotes.WriteMode.init(rawValue:))
@@ -316,15 +317,15 @@ enum AgentTools {
         let target = name == "notes_search" ? nil : try notes.file(path)
         let base: JanisNotes.Snapshot?
         if target != nil {
-            do { base = try notes.read(path) }
-            catch JanisNotes.Failure.notFound where write && mode == .create { base = nil }
+            do { base = try notes.read(path) } catch JanisNotes.Failure.notFound where write && mode == .create { base = nil }
         } else {
             base = nil
         }
-        if write || JanisAgentPolicy.requiresConsent(level, profile: profile) {
+        if write || privateSpace || JanisAgentPolicy.requiresConsent(level, profile: profile) {
             let action = write ? (mode == .create ? "Create Note" : "Append to Note") : "Read Notes"
             let answer = await control.askAboutAction(
-                ["kind": "note", "label": action.localized, "site": path, "tab": write ? text : query],
+                ["kind": "report", "label": action.localized + (write ? " · " + text : ""),
+                 "site": path, "tab": name == "notes_search" ? query : path],
                 engine: nil, session: session
             )
             AgentCallSent.current?.consent = answer
@@ -337,7 +338,8 @@ enum AgentTools {
             try Task.checkCancellation()
             control.followConversation(session)
             guard spaceId == session.conversationSpaceId, profileId == session.profileId,
-                  profile == control.janisProfile(id: session.profileId), notes.root == JanisNotes().root,
+                  profile == control.janisProfile(id: session.profileId), notes.root == control.janisNotes.root,
+                  privateSpace == (control.context?.spaceManager?.space(with: spaceId)?.isPrivate == true),
                   !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                 throw JanisAgentPolicy.changed
             }

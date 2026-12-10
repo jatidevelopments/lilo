@@ -30,3 +30,45 @@ final class JanisNoteToolTests: XCTestCase {
         XCTAssertTrue(JanisAgentPolicy.requiresConsent(try JanisAgentPolicy.level("note_read", [:]), profile: .personal))
     }
 }
+
+@MainActor
+final class JanisNoteConsentTests: AgentToolTestCase {
+    func testWriteDenialAndVersionChangeLeaveTheFileUntouched() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let notes = JanisNotes(root: root)
+        control.janisNotesOverride = notes
+        let file = root.appendingPathComponent("Note.md")
+        try Data("base".utf8).write(to: file)
+        let arguments = ["path": "Note.md", "mode": "append", "text": "addition", "operationId": UUID().uuidString]
+
+        let denied = Task { (await client.callTool("note_write", arguments)).meta["lilo/errorCode"] as? String }
+        let prompted = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
+        XCTAssertTrue(prompted)
+        control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: false)
+        let denial = await denied.value
+        XCTAssertEqual(denial, "needs_user")
+        XCTAssertEqual(try notes.read("Note.md").text, "base")
+
+        let changed = Task { (await client.callTool("note_write", arguments)).meta["lilo/errorCode"] as? String }
+        let askedAgain = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
+        XCTAssertTrue(askedAgain)
+        try Data("external".utf8).write(to: file, options: .atomic)
+        control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: true)
+        let conflict = await changed.value
+        XCTAssertEqual(conflict, "conflict")
+        XCTAssertEqual(try notes.read("Note.md").text, "external")
+
+        let allowed = Task {
+            let reply = await client.callTool("note_write", arguments)
+            return (reply.isError, reply.text)
+        }
+        let askedToCommit = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
+        XCTAssertTrue(askedToCommit)
+        control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: true)
+        let success = await allowed.value
+        XCTAssertFalse(success.0, success.1)
+        XCTAssertTrue(try notes.read("Note.md").text.hasPrefix("external\naddition"))
+    }
+}

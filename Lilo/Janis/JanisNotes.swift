@@ -29,7 +29,8 @@ struct JanisNotes: Sendable {
         let candidate = root.appendingPathComponent(path)
         let parent = candidate.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         let file = parent.appendingPathComponent(candidate.lastPathComponent).resolvingSymlinksInPath().standardizedFileURL
-        guard file.path.hasPrefix(root.path + "/"), parent == root || parent.path.hasPrefix(root.path + "/"),
+        guard file.path.hasPrefix(root.path + "/"), file.pathExtension.lowercased() == "md",
+              parent.path == root.path || parent.path.hasPrefix(root.path + "/"),
               (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) == nil else { throw Failure.unsupported }
         return file
     }
@@ -74,13 +75,12 @@ struct JanisNotes: Sendable {
         guard !text.isEmpty, !text.contains("<!-- lilo-note-operation ") else { throw Failure.unsupported }
         try write(path) { file in
             let current: Snapshot?
-            do { current = try readFile(file) }
-            catch Failure.notFound { current = nil }
+            do { current = try readFile(file) } catch Failure.notFound { current = nil }
+            guard current == base else { throw Failure.conflict }
             if let current, current.text.contains(prefix) {
                 guard current.text.split(separator: "\n").contains(Substring(marker)) else { throw Failure.conflict }
                 return
             }
-            guard current == base else { throw Failure.conflict }
             let addition = text + "\n" + marker + "\n"
             switch mode {
             case .create:
@@ -88,8 +88,7 @@ struct JanisNotes: Sendable {
                 let temporary = file.deletingLastPathComponent().appendingPathComponent(".lilo-" + UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 try Data(addition.utf8).write(to: temporary, options: .withoutOverwriting)
-                do { try FileManager.default.linkItem(at: temporary, to: file) }
-                catch CocoaError.fileWriteFileExists { throw Failure.conflict }
+                do { try FileManager.default.linkItem(at: temporary, to: file) } catch CocoaError.fileWriteFileExists { throw Failure.conflict }
             case .append:
                 guard let current else { throw Failure.notFound }
                 try Data((current.text + "\n" + addition).utf8).write(to: file, options: .atomic)
@@ -103,7 +102,7 @@ struct JanisNotes: Sendable {
         var result: Result<T, Error> = .failure(Failure.conflict)
         NSFileCoordinator().coordinate(writingItemAt: original, options: .forReplacing, error: &coordinationError) { coordinated in
             result = Result {
-                guard coordinated.standardizedFileURL == original, try file(path) == original else { throw Failure.conflict }
+                guard coordinated.standardizedFileURL.path == original.path, try file(path).path == original.path else { throw Failure.conflict }
                 return try operation(original)
             }
         }

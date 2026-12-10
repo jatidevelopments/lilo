@@ -18,6 +18,8 @@ final class AgentControl {
     private static let logger = Logger(liloCategory: "agent-control")
     let socketURL: URL
     var reportsIndex = ReportsIndex()
+    var janisNotesOverride: JanisNotes?
+    var janisNotes: JanisNotes { janisNotesOverride ?? JanisNotes() }
     var janisRulesFileOverride: URL?
     var janisRules = JanisRules()
     var janisRulesWarning: String?
