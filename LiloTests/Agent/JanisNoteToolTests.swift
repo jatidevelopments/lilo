@@ -33,6 +33,20 @@ final class JanisNoteToolTests: XCTestCase {
         XCTAssertEqual(notes.search("addition"), [path])
     }
 
+    func testAppendRetainsExistingBOMAndCRLFBytes() throws {
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let vault = fixture.appendingPathComponent("Vault")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let notes = JanisNotes(root: vault, journal: fixture.appendingPathComponent("Journal"))
+        let path = "Notes.md"
+        let file = vault.appendingPathComponent(path)
+        let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+        try Data(bom + Array("one\r\ntwo".utf8)).write(to: file)
+        try notes.apply(.append, path: path, text: "three\nfour", operationId: UUID(), base: notes.read(path))
+        XCTAssertEqual(try Data(contentsOf: file), Data(bom + Array("one\r\ntwo\r\nthree\r\nfour\r\n".utf8)))
+    }
+
     @MainActor
     func testNoteWriteIsConsequentialAndPersonalReadsRequireConsent() throws {
         XCTAssertEqual(try JanisAgentPolicy.level("note_write", [:]), .consequential)
