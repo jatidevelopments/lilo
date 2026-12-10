@@ -80,6 +80,39 @@ final class JanisNoteDocumentTests: XCTestCase {
         return nil
     }
 
+    func testConcurrentReplacementPreservesDisplacedBytes() throws {
+        try withVault { vault in
+            let file = vault.root.appendingPathComponent("Note.md")
+            try Data("base".utf8).write(to: file)
+            let base = try vault.read("Note.md")
+            XCTAssertThrowsError(try vault.save("draft", path: "Note.md", base: base) {
+                try Data("external".utf8).write(to: file, options: .atomic)
+            }) { XCTAssertEqual($0 as? JanisNotes.Failure, .conflict) }
+            let entries = try FileManager.default.contentsOfDirectory(at: vault.root, includingPropertiesForKeys: nil)
+            XCTAssertTrue(try entries.map { try String(contentsOf: $0, encoding: .utf8) }.contains("external"))
+        }
+    }
+
+    func testReplacementDoesNotFollowSwappedParent() throws {
+        try withVault { vault in
+            let parent = vault.root.appendingPathComponent("Folder")
+            let moved = vault.root.appendingPathComponent("Moved")
+            let outside = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: outside) }
+            for directory in [parent, outside] {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                try Data("base".utf8).write(to: directory.appendingPathComponent("Note.md"))
+            }
+            let base = try vault.read("Folder/Note.md")
+            _ = try vault.save("draft", path: "Folder/Note.md", base: base) {
+                try FileManager.default.moveItem(at: parent, to: moved)
+                try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: outside)
+            }
+            XCTAssertThrowsError(try vault.read("Folder/Note.md"))
+            XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("Note.md"), encoding: .utf8), "base")
+        }
+    }
+
     func testRejectsTraversalAndEscapingSymlink() throws {
         try withVault { vault in
             XCTAssertThrowsError(try vault.file("../Outside.md"))

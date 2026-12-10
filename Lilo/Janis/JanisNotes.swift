@@ -1,10 +1,12 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 struct JanisNotes: Sendable {
     enum Failure: String, Error {
         case notFound = "not_found"
         case conflict, unsupported
+        case tooLarge = "too_large"
     }
 
     struct Snapshot: Codable, Equatable, Sendable {
@@ -13,6 +15,8 @@ struct JanisNotes: Sendable {
         let inode: UInt64
         let size: UInt64
         let modified: Date
+        let digest: Data?
+        let hasBOM: Bool?
     }
 
     let root: URL
@@ -22,45 +26,115 @@ struct JanisNotes: Sendable {
         self.root = root.resolvingSymlinksInPath().standardizedFileURL
     }
 
-    func file(_ path: String) throws -> URL {
-        let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard components.allSatisfy({ !$0.isEmpty && $0 != ".." && $0 != "." }),
+    private static let maximumBytes = 2 * 1024 * 1024
+
+    private func components(_ path: String) throws -> [String] {
+        let parts = path.components(separatedBy: "/")
+        guard parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }),
               !path.contains("\0"), path.lowercased().hasSuffix(".md") else { throw Failure.unsupported }
-        let candidate = root.appendingPathComponent(path)
-        let parent = candidate.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-        let file = parent.appendingPathComponent(candidate.lastPathComponent).resolvingSymlinksInPath().standardizedFileURL
-        guard file.path.hasPrefix(root.path + "/"), file.pathExtension.lowercased() == "md",
-              parent.path == root.path || parent.path.hasPrefix(root.path + "/"),
-              (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) == nil else { throw Failure.unsupported }
-        return file
+        return parts
+    }
+
+    private func withParent<T>(_ path: String, _ body: (Int32, String) throws -> T) throws -> T {
+        let parts = try components(path)
+        var directory = unsafe open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw Failure.notFound }
+        defer { close(directory) }
+        for part in parts.dropLast() {
+            let next = unsafe openat(directory, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard next >= 0 else { throw Failure.unsupported }
+            close(directory)
+            directory = next
+        }
+        return try body(directory, parts[parts.count - 1])
+    }
+
+    func file(_ path: String) throws -> URL {
+        try withParent(path) { directory, name in
+            var info = stat()
+            let result = unsafe fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW)
+            guard result == 0 ? (info.st_mode & S_IFMT) == S_IFREG : errno == ENOENT else { throw Failure.unsupported }
+            return root.appendingPathComponent(path)
+        }
+    }
+
+    private func openNote(_ directory: Int32, _ name: String) throws -> FileHandle {
+        let fd = unsafe openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw errno == ENOENT ? Failure.notFound : Failure.unsupported }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    private func snapshot(_ handle: FileHandle) throws -> Snapshot {
+        try handle.seek(toOffset: 0)
+        var before = stat()
+        guard unsafe fstat(handle.fileDescriptor, &before) == 0,
+              (before.st_mode & S_IFMT) == S_IFREG else { throw Failure.unsupported }
+        guard before.st_size <= Self.maximumBytes else { throw Failure.tooLarge }
+        let bytes = try handle.read(upToCount: Self.maximumBytes + 1) ?? Data()
+        var after = stat()
+        guard unsafe fstat(handle.fileDescriptor, &after) == 0,
+              before.st_size == after.st_size, bytes.count == after.st_size,
+              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else { throw Failure.conflict }
+        let bom = bytes.starts(with: [0xEF, 0xBB, 0xBF])
+        guard let text = String(data: bom ? bytes.dropFirst(3) : bytes, encoding: .utf8) else { throw Failure.unsupported }
+        return Snapshot(text: text, device: UInt64(UInt32(bitPattern: before.st_dev)), inode: before.st_ino,
+                        size: UInt64(bytes.count), modified: Date(timeIntervalSince1970: Double(before.st_mtimespec.tv_sec)
+                            + Double(before.st_mtimespec.tv_nsec) / 1_000_000_000),
+                        digest: Data(SHA256.hash(data: bytes)), hasBOM: bom)
     }
 
     func read(_ path: String) throws -> Snapshot {
-        try readFile(file(path))
-    }
-
-    private func readFile(_ file: URL) throws -> Snapshot {
-        let manager = FileManager.default
-        func identity(_ text: String) throws -> Snapshot {
-            guard let attrs = try? manager.attributesOfItem(atPath: file.path),
-                  attrs[.type] as? FileAttributeType == .typeRegular,
-                  let device = (attrs[.systemNumber] as? NSNumber)?.uint64Value,
-                  let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value,
-                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
-                  let modified = attrs[.modificationDate] as? Date else { throw Failure.notFound }
-            return Snapshot(text: text, device: device, inode: inode, size: size, modified: modified)
+        try withParent(path) { directory, name in
+            try snapshot(openNote(directory, name))
         }
-        let before = try identity("")
-        let text = try String(contentsOf: file, encoding: .utf8)
-        guard try identity("") == before else { throw Failure.conflict }
-        return Snapshot(text: text, device: before.device, inode: before.inode, size: before.size, modified: before.modified)
     }
 
-    func save(_ text: String, path: String, base: Snapshot) throws -> Snapshot {
-        try write(path) { file in
-            guard (try? readFile(file)) == base else { throw Failure.conflict }
-            try Data(text.utf8).write(to: file, options: .atomic)
-            return try readFile(file)
+    private func contents(_ text: String, base: Snapshot?, normalize: Bool = true) -> Data {
+        var bytes = base?.hasBOM == true ? Data([0xEF, 0xBB, 0xBF]) : Data()
+        let normalized = normalize && base?.text.contains("\r\n") == true
+            ? text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n") : text
+        bytes.append(contentsOf: normalized.utf8)
+        return bytes
+    }
+
+    @discardableResult
+    private func replace(_ bytes: Data, directory: Int32, name: String, base: Snapshot?,
+                         beforeSwap: () throws -> Void = {}) throws -> Snapshot {
+        guard bytes.count <= Self.maximumBytes else { throw Failure.tooLarge }
+        let temp = ".lilo-" + UUID().uuidString + ".md"
+        let fd = unsafe openat(directory, temp, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(0o600))
+        guard fd >= 0 else { throw Failure.conflict }
+        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var keepDisplaced = false
+        defer { if !keepDisplaced { _ = unsafe unlinkat(directory, temp, 0) } }
+        try output.write(contentsOf: bytes)
+        if let base {
+            guard let source = try? openNote(directory, name), try snapshot(source) == base else { throw Failure.conflict }
+            guard unsafe fcopyfile(source.fileDescriptor, fd, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+                throw Failure.conflict
+            }
+            try output.synchronize()
+            let saved = try snapshot(output)
+            guard let latest = try? openNote(directory, name), try snapshot(latest) == base else { throw Failure.conflict }
+            try beforeSwap()
+            guard unsafe renameatx_np(directory, temp, directory, name, UInt32(RENAME_SWAP)) == 0 else { throw Failure.conflict }
+            keepDisplaced = true
+            guard let displaced = try? openNote(directory, temp), try snapshot(displaced) == base else {
+                throw Failure.conflict
+            }
+            keepDisplaced = false
+            return saved
+        }
+        try output.synchronize()
+        let saved = try snapshot(output)
+        guard unsafe linkat(directory, temp, directory, name, 0) == 0 else { throw Failure.conflict }
+        return saved
+    }
+
+    func save(_ text: String, path: String, base: Snapshot, beforeSwap: () throws -> Void = {}) throws -> Snapshot {
+        try withParent(path) { directory, name in
+            try replace(contents(text, base: base), directory: directory, name: name, base: base, beforeSwap: beforeSwap)
         }
     }
 
@@ -73,41 +147,24 @@ struct JanisNotes: Sendable {
         let digest = SHA256.hash(data: Data((mode.rawValue + "\n" + text).utf8))
         let marker = prefix + digest.description + " -->"
         guard !text.isEmpty, !text.contains("<!-- lilo-note-operation ") else { throw Failure.unsupported }
-        try write(path) { file in
+        try withParent(path) { directory, name in
             let current: Snapshot?
-            do { current = try readFile(file) } catch Failure.notFound { current = nil }
+            do { current = try snapshot(openNote(directory, name)) } catch Failure.notFound { current = nil }
             guard current == base else { throw Failure.conflict }
             if let current, current.text.contains(prefix) {
-                guard current.text.split(separator: "\n").contains(Substring(marker)) else { throw Failure.conflict }
+                guard current.text.components(separatedBy: .newlines).contains(marker) else { throw Failure.conflict }
                 return
             }
-            let addition = text + "\n" + marker + "\n"
             switch mode {
             case .create:
                 guard current == nil else { throw Failure.conflict }
-                let temporary = file.deletingLastPathComponent().appendingPathComponent(".lilo-" + UUID().uuidString)
-                defer { try? FileManager.default.removeItem(at: temporary) }
-                try Data(addition.utf8).write(to: temporary, options: .withoutOverwriting)
-                do { try FileManager.default.linkItem(at: temporary, to: file) } catch CocoaError.fileWriteFileExists { throw Failure.conflict }
+                try replace(contents(text + "\n" + marker + "\n", base: nil), directory: directory, name: name, base: nil)
             case .append:
                 guard let current else { throw Failure.notFound }
-                try Data((current.text + "\n" + addition).utf8).write(to: file, options: .atomic)
+                try replace(contents(current.text + "\n" + text + "\n" + marker + "\n", base: current),
+                            directory: directory, name: name, base: current)
             }
         }
-    }
-
-    func write<T>(_ path: String, operation: (URL) throws -> T) throws -> T {
-        let original = try file(path)
-        var coordinationError: NSError?
-        var result: Result<T, Error> = .failure(Failure.conflict)
-        unsafe NSFileCoordinator().coordinate(writingItemAt: original, options: .forReplacing, error: &coordinationError) { coordinated in
-            result = Result {
-                guard coordinated.standardizedFileURL.path == original.path, try file(path).path == original.path else { throw Failure.conflict }
-                return try operation(original)
-            }
-        }
-        if let coordinationError { throw coordinationError }
-        return try result.get()
     }
 
     func search(_ query: String, limit: Int = 20) -> [String] {
