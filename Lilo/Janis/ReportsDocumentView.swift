@@ -19,10 +19,15 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
     private(set) var missing: Set<String> = []
     var onMissing: ((Int) -> Void)?
 
+    private let page: URL
+    private let pageData: Data?
     private var allowed: [String: URL] = [:]
 
-    init(page: URL) {
+    init(page: URL, hash: String = "") {
         root = page.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        self.page = page.resolvingSymlinksInPath().standardizedFileURL
+        let data = try? Data(contentsOf: page)
+        pageData = data.flatMap { ReportsIndex.matchesVersion($0, hash: hash) ? $0 : nil }
         super.init()
         collect(root.appendingPathComponent(page.lastPathComponent), depth: 0)
     }
@@ -36,7 +41,8 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
               allowed[path] == nil, allowed.count < 3000 else { return }
         allowed[path] = target
         guard depth < 8, ["html", "htm", "css"].contains(file.pathExtension.lowercased()),
-              let source = try? String(contentsOf: target, encoding: .utf8) else { return }
+              let source = target == page ? pageData.flatMap({ String(data: $0, encoding: .utf8) })
+                  : (try? String(contentsOf: target, encoding: .utf8)) else { return }
         let patterns = [
             #"(?i)\b(?:src|href|poster|srcset)\s*=\s*["']([^"'<>]+)["']"#,
             #"(?i)url\(\s*['"]?([^'")]+)['"]?\s*\)"#,
@@ -78,7 +84,7 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
 
     func read(_ url: URL) -> (URL, Data)? {
         guard let file = resolve(url) else { return nil }
-        guard let data = try? Data(contentsOf: file) else {
+        guard let data = file == page ? pageData : (try? Data(contentsOf: file)) else {
             recordMissing(file.path)
             return nil
         }
@@ -127,7 +133,7 @@ final class ReportsDocumentView: NSView {
         self.index = index
         reference = document.reference
         let isPDF = document.file.pathExtension.lowercased() == "pdf"
-        resources = isPDF ? nil : ReportsResources(page: document.file)
+        resources = isPDF ? nil : ReportsResources(page: document.file, hash: document.version.hash)
         super.init(frame: .zero)
 
         let view: NSView
@@ -146,7 +152,9 @@ final class ReportsDocumentView: NSView {
         } else {
             let pdf = PDFView()
             pdf.autoScales = true
-            pdf.document = PDFDocument(url: document.file)
+            if let data = try? Data(contentsOf: document.file), ReportsIndex.matchesVersion(data, hash: document.version.hash) {
+                pdf.document = PDFDocument(data: data)
+            }
             view = pdf
         }
 
@@ -201,7 +209,7 @@ final class ReportsDocumentView: NSView {
     }
 
     @objc private func markDone() {
-        perform { try index.mark(.done, path: reference.path) }
+        perform { try index.mark(.done, path: reference.path, reference: reference) }
     }
 
     @objc private func addComment() {
@@ -210,16 +218,19 @@ final class ReportsDocumentView: NSView {
         let operation = pending?.0 == body ? pending?.1 ?? -1 : Int64.random(in: Int64.min ... -(1 << 60))
         pending = (body, operation)
         perform {
-            try index.comment(path: reference.path, body: body, operation: operation)
+            try index.comment(path: reference.path, body: body, operation: operation, reference: reference)
             pending = nil
             comment.stringValue = ""
         }
     }
 
     @objc private func copyShare() {
-        guard let share else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(share, forType: .string)
+        perform {
+            let current = try index.document(path: reference.path, reference: reference)
+            guard let share = current.share else { throw ReportsIndex.Failure.conflict }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(share, forType: .string)
+        }
     }
 
     @objc private func showComments() {

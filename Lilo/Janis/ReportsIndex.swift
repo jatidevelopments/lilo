@@ -9,7 +9,7 @@ struct ReportsIndex: Sendable {
         var nextStep: String {
             switch self {
             case .busy: "Retry the comment with the same operation ID."
-            case .conflict: "Reload the report."
+            case .conflict: "Neue Fassung laden."
             case .notFound: "Choose an available report."
             }
         }
@@ -114,10 +114,11 @@ struct ReportsIndex: Sendable {
         guard !exists.isEmpty else { throw Failure.notFound }
     }
 
-    func mark(_ status: Status, path: String, now: Date = .now, approved: Entry? = nil) throws {
+    func mark(_ status: Status, path: String, now: Date = .now, approved: Entry? = nil, reference: ReportsDocument.Reference? = nil) throws {
         let column = status.rawValue
         try access(writing: true) { db in
             try verifyApproved(approved, db: db)
+            if let reference { try verifyWriteTarget(reference, path: path, db: db) }
             try Self.requireReport(db, path: path)
             try Self.run(db, """
                 INSERT INTO state(path, \(column)) VALUES(?,?)
@@ -128,7 +129,7 @@ struct ReportsIndex: Sendable {
 
     enum Status: String { case opened, done }
 
-    func comment(path: String, page: Int64 = 1, body: String, operation: Int64, approved: Entry? = nil) throws {
+    func comment(path: String, page: Int64 = 1, body: String, operation: Int64, approved: Entry? = nil, reference: ReportsDocument.Reference? = nil) throws {
         guard operation < 0, page > 0, !body.contains("\0"), !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw Failure.conflict
         }
@@ -147,6 +148,7 @@ struct ReportsIndex: Sendable {
                 return
             }
             try verifyApproved(approved, db: db)
+            if let reference { try verifyWriteTarget(reference, path: path, db: db) }
             try Self.requireReport(db, path: path)
             try Self.run(db, "INSERT INTO comments(path,page,body,created) VALUES(?,?,?,?)",
                          [.text(path), .integer(page), .text(storedBody), .number(Date.now.timeIntervalSince1970)])
@@ -242,6 +244,18 @@ extension ReportsIndex {
     private func verifyApproved(_ entry: Entry?, db: borrowing Connection) throws {
         guard let entry else { return }
         guard try families(db).contains(where: { $0.current == entry }) else { throw Failure.conflict }
+        let file = URL(fileURLWithPath: entry.path)
+        if Self.isFile(file), !Self.matchesVersion(file, hash: entry.hash) { throw Failure.conflict }
+    }
+
+    private func verifyWriteTarget(_ reference: ReportsDocument.Reference, path: String, db: borrowing Connection) throws {
+        guard reference.path == path,
+              let family = try families(db).first(where: { $0.id == reference.id }),
+              family.current.hash == reference.version,
+              family.paths.contains(path) else { throw Failure.conflict }
+        let document = try document(path: path, reference: reference, db: db)
+        let file = URL(fileURLWithPath: path)
+        guard document.file.path == path || (document.snapshot && !Self.isFile(file)) else { throw Failure.conflict }
     }
 
     func family(id: String) throws -> Family {

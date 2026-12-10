@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct ReportsDocument {
@@ -117,9 +118,9 @@ extension ReportsIndex {
                     $0.0 == candidate && $0.1 == entry.hash && (!entry.hash.isEmpty || candidate == entry.path)
                 }) {
                     let file = URL(fileURLWithPath: candidate)
-                    if Self.isFile(file) { return (entry, file, false) }
+                    if Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, false) }
                 }
-                if let file = snapshotURL(entry.hash), Self.isFile(file) { return (entry, file, true) }
+                if let file = snapshotURL(entry.hash), Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, true) }
                 return nil
             }.first
             guard let (entry, file, snapshot) = selection else {
@@ -141,6 +142,17 @@ extension ReportsIndex {
             }.first
             return .init(reference: .init(id: id, path: reference?.path ?? (snapshot ? entry.path : file.path), version: version.hash), version: version,
                          file: file, snapshot: snapshot, status: status, comments: comments, share: share)
+    }
+
+    static func matchesVersion(_ data: Data, hash: String) -> Bool {
+        guard hash.count == 64 else { return true }
+        return SHA256.hash(data: data).map { unsafe String(format: "%02x", $0) }.joined() == hash
+    }
+
+    static func matchesVersion(_ file: URL, hash: String) -> Bool {
+        guard hash.count == 64 else { return true }
+        guard let data = try? Data(contentsOf: file) else { return false }
+        return matchesVersion(data, hash: hash)
     }
 
     func snapshotURL(_ hash: String) -> URL? {

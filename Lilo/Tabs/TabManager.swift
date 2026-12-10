@@ -158,7 +158,8 @@ final class TabManager {
                 do {
                     return ReportsDocumentView(document: try index.document(path: reference.path, reference: reference), index: index)
                 } catch {
-                    return NSTextField(labelWithString: (error as? ReportsIndex.Failure ?? .conflict).rawValue)
+                    let failure = error as? ReportsIndex.Failure ?? .conflict
+                    return NSTextField(labelWithString: "\(failure.rawValue) · \(failure.nextStep.localized)")
                 }
             }
             return NSTextField(labelWithString: ReportsIndex.Failure.notFound.rawValue)

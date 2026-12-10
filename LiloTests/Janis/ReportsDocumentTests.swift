@@ -42,6 +42,28 @@ final class ReportsDocumentTests: XCTestCase {
         }
     }
 
+    func testStoredVersionAndWritesRejectChangedFileBeforeReindex() throws {
+        try ReportsFixture.withIndex { index, path in
+            let file = URL(fileURLWithPath: path)
+            let hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            try Data().write(to: file)
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "UPDATE docs SET hash=?", [.text(hash)])
+            }
+            let document = try index.document(path: path)
+            try Data("changed".utf8).write(to: file)
+            XCTAssertThrowsError(try index.document(path: path, reference: document.reference)) {
+                XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
+            }
+            XCTAssertThrowsError(try index.mark(.done, path: path, reference: document.reference)) {
+                XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
+            }
+            XCTAssertEqual(try index.access { db in
+                try ReportsIndex.rows(db, "SELECT count(*) FROM state") { $0.integer(0) }.first
+            }, 0)
+        }
+    }
+
     @MainActor
     func testMissingHTMLResourcesAreCountedOnceAndStayWithinRoot() throws {
         try ReportsFixture.withIndex { index, _ in
