@@ -30,19 +30,25 @@ final class ReportsDocumentTests: XCTestCase {
         try ReportsFixture.withIndex { index, _ in
             let root = index.url.deletingLastPathComponent().appendingPathComponent("report")
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            let page = root.appendingPathComponent("index.html")
+            try Data(#"<link rel="stylesheet" href="style.css"><img src="image.png">"#.utf8).write(to: page)
+            try Data().write(to: root.appendingPathComponent("image.png"))
+            try Data("private".utf8).write(to: root.appendingPathComponent("secret.txt"))
             let css = root.appendingPathComponent("style.css")
             try Data().write(to: css)
             try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("outside"), withDestinationURL: index.url)
-            let resources = ReportsResources(root: root)
+            let resources = ReportsResources(page: page)
             func resolve(_ path: String) throws -> URL? {
                 resources.resolve(try XCTUnwrap(URL(string: "report-resource://local/" + path)))
             }
             XCTAssertEqual(try resolve("style.css")?.resolvingSymlinksInPath(), css.resolvingSymlinksInPath())
+            XCTAssertNotNil(try resolve("image.png"))
+            XCTAssertNil(try resolve("secret.txt"))
             XCTAssertNil(try resolve("missing.png"))
             XCTAssertNil(try resolve("missing.png"))
-            XCTAssertEqual(resources.missing.count, 1)
-            XCTAssertNil(try resolve("outside"))
             XCTAssertEqual(resources.missing.count, 2)
+            XCTAssertNil(try resolve("outside"))
+            XCTAssertEqual(resources.missing.count, 3)
             XCTAssertFalse(WKEngineFactory.reportConfiguration(handler: resources).websiteDataStore.isPersistent)
         }
     }

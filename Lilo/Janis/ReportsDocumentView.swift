@@ -19,25 +19,78 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
     private(set) var missing: Set<String> = []
     var onMissing: ((Int) -> Void)?
 
-    init(root: URL) {
-        self.root = root.resolvingSymlinksInPath().standardizedFileURL
+    private var allowed: [String: URL] = [:]
+
+    init(page: URL) {
+        root = page.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        super.init()
+        collect(root.appendingPathComponent(page.lastPathComponent), depth: 0)
+    }
+
+    // Adapt the static HTML/CSS references from Reports' LocalFiles.spans.
+    // Keep references under the report directory and exclude script literal guesses.
+    private func collect(_ file: URL, depth: Int) {
+        let path = file.standardizedFileURL.path
+        let target = file.resolvingSymlinksInPath().standardizedFileURL
+        guard path.hasPrefix(root.path + "/"), target.path.hasPrefix(root.path + "/"),
+              allowed[path] == nil, allowed.count < 3000 else { return }
+        allowed[path] = target
+        guard depth < 8, ["html", "htm", "css"].contains(file.pathExtension.lowercased()),
+              let source = try? String(contentsOf: target, encoding: .utf8) else { return }
+        let patterns = [
+            #"(?i)\b(?:src|href|poster|srcset)\s*=\s*["']([^"'<>]+)["']"#,
+            #"(?i)url\(\s*['"]?([^'")]+)['"]?\s*\)"#,
+            #"(?i)@import\s+["']([^"']+)["']"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                guard let range = Range(match.range(at: 1), in: source),
+                      let full = Range(match.range, in: source) else { continue }
+                let value = source[range]
+                let refs = source[full].lowercased().hasPrefix("srcset")
+                    ? value.split(separator: ",").compactMap { $0.split(whereSeparator: \.isWhitespace).first }
+                    : [value]
+                for ref in refs {
+                    let value = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let parts = URLComponents(string: value), parts.scheme == nil, parts.host == nil,
+                          !parts.path.isEmpty, !parts.path.hasPrefix("/") else { continue }
+                    collect(file.deletingLastPathComponent().appendingPathComponent(parts.path), depth: depth + 1)
+                }
+            }
+        }
+    }
+
+    private func recordMissing(_ path: String) {
+        if missing.insert(path).inserted { onMissing?(missing.count) }
     }
 
     func resolve(_ url: URL) -> URL? {
         guard url.scheme == "report-resource", url.host == "local" else { return nil }
-        let file = root.appendingPathComponent(String(url.path.dropFirst())).resolvingSymlinksInPath().standardizedFileURL
-        guard file.path.hasPrefix(root.path + "/"), ReportsIndex.isFile(file) else {
-            if missing.insert(url.path).inserted { onMissing?(missing.count) }
+        let file = root.appendingPathComponent(String(url.path.dropFirst())).standardizedFileURL
+        guard let target = allowed[file.path], target == file.resolvingSymlinksInPath().standardizedFileURL,
+              ReportsIndex.isFile(target) else {
+            recordMissing(file.path)
             return nil
         }
-        return file
+        return target
+    }
+
+    func read(_ url: URL) -> (URL, Data)? {
+        guard let file = resolve(url) else { return nil }
+        guard let data = try? Data(contentsOf: file) else {
+            recordMissing(file.path)
+            return nil
+        }
+        return (file, data)
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, let file = resolve(url), var data = try? Data(contentsOf: file) else {
+        guard let url = task.request.url, let (file, contents) = read(url) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
+        var data = contents
         let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         if mime == "text/html" {
             let security = """
@@ -74,7 +127,7 @@ final class ReportsDocumentView: NSView {
         self.index = index
         reference = document.reference
         let isPDF = document.file.pathExtension.lowercased() == "pdf"
-        resources = isPDF ? nil : ReportsResources(root: document.file.deletingLastPathComponent())
+        resources = isPDF ? nil : ReportsResources(page: document.file)
         super.init(frame: .zero)
 
         let view: NSView
