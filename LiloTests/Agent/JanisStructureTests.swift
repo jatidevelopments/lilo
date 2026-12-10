@@ -388,13 +388,18 @@ final class JanisStructureTests: AgentToolTestCase {
     func testTabsDedupeIgnoresFragmentsAndPreservesPinnedTabs() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")
-        let older = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#older"), activate: false))
-        let pinned = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#pinned"), activate: false))
-        _ = try window.applyBrowserCommand(.setPinned(spaceId: space.id, tabId: pinned.id, isPinned: true))
-        let newest = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#newest")))
+        let manager = try XCTUnwrap(context.spaceManager)
+        let fixture = try manager.createSpace(name: "Dedupe fixture", profileId: space.profileId)
+        // Keep all three source URLs intact while testing structure, without WebKit navigating about: URLs.
+        let older = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://example.test/dedupe#older"), inSpace: fixture.id))
+        let pinned = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://example.test/dedupe#pinned"), inSpace: fixture.id))
+        _ = try window.applyBrowserCommand(.setPinned(spaceId: fixture.id, tabId: pinned.id, isPinned: true))
+        let newest = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://example.test/dedupe#newest"), inSpace: fixture.id))
         context.browserState.noteTabActivated(newest.id)
-        let reply = await client.callTool("tabs_dedupe", ["spaceId": space.id.uuidString])
+        let reply = await client.callTool("tabs_dedupe", ["spaceId": fixture.id.uuidString])
         XCTAssertFalse(reply.isError, reply.text)
+        let result = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: String]
+        XCTAssertEqual(result?["closed"], "1")
         XCTAssertNotEqual(context.browserState.durableTab(for: older.id)?.1.isClosed, false)
         XCTAssertEqual(context.browserState.durableTab(for: pinned.id)?.1.isClosed, false)
         XCTAssertEqual(context.browserState.durableTab(for: newest.id)?.1.isClosed, false)
