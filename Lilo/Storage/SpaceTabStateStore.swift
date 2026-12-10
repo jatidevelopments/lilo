@@ -288,7 +288,7 @@ extension SpaceTabStateStore {
         let payload = try JSONEncoder().encode(spaces)
         return try dbPool.write { db in
             try db.execute(sql: "DELETE FROM janisCheckpoints WHERE createdAt < ?", arguments: [time - 172_800])
-            if automatic, try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM janisCheckpoints WHERE createdAt >= ?)",
+            if automatic, try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM janisCheckpoints WHERE createdAt > ?)",
                                            arguments: [time - 600]) == true { return nil }
             let id = UUID()
             try db.execute(sql: "INSERT INTO janisCheckpoints VALUES (?, ?, ?)", arguments: [id.uuidString, time, payload])
