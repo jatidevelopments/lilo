@@ -203,6 +203,96 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertFalse(undone.isError, undone.text)
     }
 
+    func testCheckpointRetentionAndProfileIsolation() throws {
+        let manager = try XCTUnwrap(context.dbManager)
+        let store = try SpaceTabStateStore(dbPool: manager.pool(for: space.profileId))
+        let otherID = try XCTUnwrap(context.profileManager).createProfile(name: "Other checkpoint profile").id
+        let other = try SpaceTabStateStore(dbPool: manager.pool(for: otherID))
+        let now = Date()
+        let old = try XCTUnwrap(store.saveCheckpoint([], now: now.addingTimeInterval(-172_801), automatic: false))
+        let recent = try XCTUnwrap(store.saveCheckpoint([], now: now.addingTimeInterval(-7_200), automatic: false))
+        XCTAssertNil(try store.checkpoint(old, now: now))
+        XCTAssertNotNil(try store.checkpoint(recent, now: now))
+        XCTAssertNil(try other.checkpoint(recent, now: now))
+        XCTAssertNotNil(try store.saveCheckpoint([], now: now, automatic: true))
+        XCTAssertNil(try store.saveCheckpoint([], now: now.addingTimeInterval(599), automatic: true))
+        XCTAssertNotNil(try store.saveCheckpoint([], now: now.addingTimeInterval(600), automatic: true))
+    }
+
+    func testRulesF1InvalidLineKeepsLastValidRulesAndAppliesNothing() async throws {
+        let file = try rulesFile("""
+        - url: "*.ryla.ai"
+          space: "Destination"
+        """)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        _ = try XCTUnwrap(context.spaceManager).createSpace(name: "Destination", profileId: space.profileId)
+        let input = ["url": "https://app.ryla.ai"]
+        let valid = await client.callTool("rules_explain", input)
+        XCTAssertTrue(valid.text.contains("Destination"))
+        try """
+        - url: "*.ryla.ai"
+          space: [broken
+        """.write(to: file, atomically: true, encoding: .utf8)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://app.ryla.ai"), activate: false))
+        let explain = await client.callTool("rules_explain", input)
+        XCTAssertTrue(explain.text.contains("warning"))
+        XCTAssertTrue(explain.text.contains("Destination"))
+        XCTAssertEqual(control.janisRules.invalidLine, 2)
+        let apply = await client.callTool("rules_apply", ["tabId": control.number(for: tab.id)])
+        XCTAssertEqual(apply.meta["lilo/errorCode"] as? String, "unsupported")
+        XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
+    }
+
+    func testRulesF2FirstMatchWinsAndLaterMatchIsExplainable() async throws {
+        let file = try rulesFile("""
+        - url: "*.ryla.ai"
+          space: "First"
+        - title: "Dashboard*"
+          space: "Second"
+        """)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let reply = await client.callTool("rules_explain", ["url": "https://app.ryla.ai", "title": "Dashboard home"])
+        let object = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any]
+        let matches = try XCTUnwrap(object?["matches"] as? [[String: Any]])
+        XCTAssertEqual(matches.compactMap { $0["space"] as? String }, ["First", "Second"])
+        XCTAssertEqual(matches.compactMap { $0["line"] as? Int }, [1, 3])
+        XCTAssertEqual(matches.compactMap { $0["selected"] as? Bool }, [true, false])
+        XCTAssertTrue(control.janisRules.matches(url: "https://app.ryla.ai.example.com", title: "").isEmpty)
+    }
+
+    func testRulesAcceptancePlacesRYLATabInAppFolderUsingBatch() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let manager = try XCTUnwrap(context.spaceManager)
+        let destination = try manager.createSpace(name: "RYLA", profileId: space.profileId)
+        let folder = await client.callTool("folder_create", ["spaceId": destination.id.uuidString, "name": "App"])
+        XCTAssertFalse(folder.isError, folder.text)
+        let file = try rulesFile("""
+        - url: "*.ryla.ai"
+          space: "RYLA"
+          folder: "App"
+        """)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://app.ryla.ai"), activate: false))
+        while context.browserState.owningSpaceId(forTab: tab.id) != destination.id, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(20))
+        }
+        let target = try XCTUnwrap(context.browserState.space(id: destination.id)?.spaceTab)
+        let app = try XCTUnwrap(context.browserState.structuralProjection(forSpace: destination.id)?.folders.first)
+        XCTAssertTrue(target.tabIds(inFolder: app.id).contains(tab.id))
+    }
+
+    private func rulesFile(_ body: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "lilo-rules-\(UUID()).yaml")
+        try body.write(to: url, atomically: true, encoding: .utf8)
+        control.janisRulesFileOverride = url
+        return url
+    }
+
     private func structureBatchID(_ text: String) throws -> String {
         let result = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String]
         return try XCTUnwrap(result?["batchId"])

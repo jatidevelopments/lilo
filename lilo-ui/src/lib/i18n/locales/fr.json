@@ -1988,6 +1988,10 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+    "Restore": "Restaurer un point de sauvegarde",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml ligne %lld : règle invalide ou fichier illisible",
+    "Fix rules.yaml.": "Corrigez rules.yaml.",
+    "Supply a URL with a host.": "Indiquez une URL avec un hôte.",
     "Restore Checkpoint…": "Restaurer un point de sauvegarde…",
     "Checkpoint is unavailable": "Point de sauvegarde indisponible",
     "List checkpoints.": "Listez les points de sauvegarde.",

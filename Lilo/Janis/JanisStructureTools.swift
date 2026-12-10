@@ -74,9 +74,9 @@ extension AgentControl {
             includeAll || plan.touched.contains($0.spaceId)
         }
         guard !states.isEmpty, let profileId = plan.profileId else { return plan.result }
-        let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
         let batchId = UUID()
         do {
+            let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
             try await coordinator.persistStructureBatch(
                 id: batchId, owner: session?.id.uuidString ?? "janis-local", expected: expected, inProfile: profileId,
                 previous: plan.previous,
@@ -264,9 +264,6 @@ extension AgentControl {
 
     private func janisPlanMove(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
                                commander: MainWindowController) throws {
-        guard let context, let manager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator else {
-            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
-        }
         let visible = janisVisibleSpaces(session)
         guard let rawSpace = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawSpace),
               let destination = visible.first(where: { $0.0.id == spaceId && !$0.0.isPrivate })?.0 else {
@@ -287,6 +284,18 @@ extension AgentControl {
             }
             return (source, tab)
         }
+        try janisPlanPlacement(targets, destination: destination, folderId: folderId,
+                               wholeBrowser: janisWholeBrowser(session), allowedFolders: Set(session.folders.values),
+                               plan: plan, commander: commander)
+    }
+
+    private func janisPlanPlacement(_ targets: [(Space, Tab)], destination: Space, folderId: UUID?,
+                                    wholeBrowser: Bool, allowedFolders: Set<UUID>,
+                                    plan: StructurePlan, commander: MainWindowController) throws {
+        guard let context, let manager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
+        let spaceId = destination.id
         try plan.include(destination, from: context.browserState)
         for (source, _) in targets { try plan.include(source, from: context.browserState) }
         let staged = plan.staged
@@ -296,10 +305,10 @@ extension AgentControl {
         let destinationTab = staged.space(id: spaceId)?.spaceTab
         if let folderId {
             guard let folder = destinationTab?.folder(id: folderId), !folder.isSplit, folder.lock == nil,
-                  self.janisWholeBrowser(session) || session.folders.values.contains(folderId) else {
+                  wholeBrowser || allowedFolders.contains(folderId) else {
                 throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
             }
-        } else if !self.janisWholeBrowser(session) {
+        } else if !wholeBrowser {
             throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
         }
         for (source, tab) in targets {
@@ -308,7 +317,7 @@ extension AgentControl {
             }
             guard let section = folderId.flatMap({ destinationTab?.section(of: $0) })
                     ?? staged.space(id: spaceId)?.spaceTab.section(of: tab.id) else {
-                throw self.janisMissingTabs(session)
+                throw Self.janisStructureConflict
             }
             let placement = BrowserCommand.moveSidebarItem(
                 spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: section, insert: .index(Int.max)
@@ -540,8 +549,13 @@ extension AgentControl {
         case "checkpoint_list": return try janisCheckpoints(profileId)
         case "checkpoint_create":
             let spaces = janisCheckpointSpaces(session: session).filter { $0.profileId == profileId }
-            let id = try janisSaveCheckpoint(spaces, profileId: profileId, automatic: false)
-            return ["checkpointId": id?.uuidString ?? ""]
+            do {
+                let id = try janisSaveCheckpoint(spaces, profileId: profileId, automatic: false)
+                return ["checkpointId": id?.uuidString ?? ""]
+            } catch SessionPersistenceCoordinator.StructureReservationError.busy {
+                throw AgentToolError("The sidebar is busy".localized, code: "busy",
+                                     nextStep: "Retry after the sidebar drag ends.".localized)
+            }
         default:
             guard let raw = arguments["checkpointId"] as? String, let id = UUID(uuidString: raw) else {
                 throw Self.janisMissingCheckpoint
@@ -596,17 +610,33 @@ extension AgentControl {
                     throw Self.janisStructureConflict
                 }
             }
-            let removed = live.filter { !$0.isClosed && !kept.contains($0.id) }
+            var openIds: Set<UUID> = []
+            state.tree.forEachOpenTabId(excluding: []) { openIds.insert($0) }
+            let removed = live.filter { !$0.isClosed && !openIds.contains($0.id) }
             let locked = current.tree.janisLockedTabIds
+            guard current.tree == state.tree || (locked.isEmpty && state.tree.janisLockedTabIds.isEmpty) else {
+                throw Self.janisStructureConflict
+            }
             for tab in removed {
-                guard let url = tab.url, tab.kind == .web, !locked.contains(tab.id),
+                guard let url = tab.url, tab.kind == .web,
                       !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id)) else {
                     throw Self.janisStructureConflict
                 }
                 plan.archives.append(.init(spaceId: space.id, url: url, title: tab.title))
             }
+            plan.publications.append {
+                let removedIds = Set(removed.map(\.id))
+                if let host = context.windows.windows(showing: space.id).first {
+                    removedIds.forEach(host.tabManager.discardPreparedTabRuntime)
+                } else {
+                    context.browserState.discardParkedEngines(removedIds, spaceId: space.id) { context.discardEngine($0) }
+                }
+            }
             plan.checks.append {
-                removed.allSatisfy { !context.isBusy($0, engine: context.browserState.liveEngine(forTab: $0.id)) }
+                removed.allSatisfy {
+                    let tab = context.browserState.runtimeOverlay.applied(to: $0)
+                    return !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id))
+                }
             }
             plan.staged.storeSpace(id: space.id, snapshot: .init(spaceTab: SpaceTab(spaceId: space.id, state: state), engines: [:]))
             restored.append((space.id, state))
@@ -679,5 +709,119 @@ private extension StoredSidebarTree {
             }
         }
         return Set(protected(pinned + unpinned + bookmarked, locked: false))
+    }
+}
+
+extension AgentControl {
+    private func janisReadRules() -> String? {
+        let file = janisRulesFileOverride
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/lilo-janis/rules.yaml")
+        do {
+            janisRules.reload(try String(contentsOf: file, encoding: .utf8))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            janisRules.reload("")
+        } catch {
+            return String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64(1))
+        }
+        return janisRules.invalidLine.map {
+            String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64($0))
+        }
+    }
+
+    func janisExplainRules(_ input: [String: Any]) throws -> [String: Any] {
+        guard let url = input["url"] as? String, URLComponents(string: url)?.host != nil else {
+            throw AgentToolError("Supply a URL with a host.".localized, code: "unsupported")
+        }
+        let warning = janisReadRules()
+        var result: [String: Any] = [
+            "matches": janisRules.matches(url: url, title: input["title"] as? String ?? "").enumerated().map { index, rule in
+                ["line": rule.line, "space": rule.space, "folder": rule.folder ?? "", "patterns": rule.patterns,
+                 "selected": index == 0] as [String: Any]
+            },
+            "selection": "first_match"
+        ]
+        if let warning { result["warning"] = warning }
+        return result
+    }
+
+    func janisScheduleRule(for tabId: UUID) {
+        guard !ProcessInfo.isRunningUnderXCTest || janisRulesFileOverride != nil else { return }
+        janisPendingRuleTabs[tabId] = Date().addingTimeInterval(60)
+        janisRunPendingRules()
+    }
+
+    func janisRunPendingRules() {
+        guard !janisPendingRuleTabs.isEmpty, !janisRuleSweepRunning else { return }
+        janisRuleSweepRunning = true
+        Task { @MainActor in
+            defer { janisRuleSweepRunning = false }
+            let warning = janisReadRules()
+            if let warning, warning != janisRulesWarning {
+                BrowserContext.logger.warning("\(warning, privacy: .public)")
+            }
+            janisRulesWarning = warning
+            let now = Date()
+            janisPendingRuleTabs = janisPendingRuleTabs.filter { $0.value >= now }
+            guard warning == nil else { return }
+            for tabId in Array(janisPendingRuleTabs.keys) {
+                do {
+                    if try await janisApplyRules(tabId: tabId, session: nil, rules: janisRules) != nil {
+                        janisPendingRuleTabs.removeValue(forKey: tabId)
+                    }
+                } catch {
+                    BrowserContext.logger.debug("Rule placement: \(error.localizedDescription, privacy: .private)")
+                }
+            }
+        }
+    }
+
+    func janisApplyRuleTool(_ input: [String: Any], session: AgentSession) async throws -> [String: String] {
+        guard let (_, tab, _) = janisTarget(input["tabId"], session: session) else { throw janisMissingTabs(session) }
+        if let warning = janisReadRules() {
+            throw AgentToolError(warning, code: "unsupported", nextStep: "Fix rules.yaml.".localized)
+        }
+        return try await janisApplyRules(tabId: tab.id, session: session, rules: janisRules) ?? ["matched": "false"]
+    }
+
+    func janisApplyRules(tabId: UUID, session: AgentSession?, rules: JanisRules) async throws -> [String: String]? {
+        guard rules.invalidLine == nil else { return nil }
+        guard let context, let window = context.windows.activeWindow,
+              let manager = context.spaceManager,
+              let (sourceId, durable) = context.browserState.durableTab(for: tabId),
+              let source = manager.space(with: sourceId), !source.isPrivate, janisProfile(of: source) != .disposable,
+              !durable.isClosed, durable.kind == .web, let url = durable.url else { return nil }
+        let tab = context.browserState.runtimeOverlay.applied(to: durable)
+        guard let rule = rules.matches(url: url.absoluteString, title: tab.title).first else { return nil }
+        let spaces = janisCheckpointSpaces(session: session)
+        let destinations = spaces.filter { $0.profileId == source.profileId && $0.name == rule.space }
+        guard destinations.count == 1, let destination = destinations.first else {
+            throw AgentToolError("Destination Space is unavailable".localized, code: "not_found",
+                                 nextStep: "Fix rules.yaml.".localized)
+        }
+        if context.browserState.space(id: destination.id) == nil {
+            context.browserState.storeSpace(id: destination.id, snapshot: window.restoredSpaceSnapshot(for: destination))
+        }
+        var folderId: UUID?
+        if let name = rule.folder {
+            let folders = context.browserState.structuralProjection(forSpace: destination.id)?.folders.filter { $0.name == name } ?? []
+            guard folders.count == 1, let folder = folders.first else {
+                throw AgentToolError("Destination folder is unavailable".localized, code: "not_found",
+                                     nextStep: "Fix rules.yaml.".localized)
+            }
+            folderId = folder.id
+        }
+        guard context.browserState.space(id: sourceId)?.spaceTab.protectingFolder(of: tabId) == nil else {
+            throw Self.janisStructureConflict
+        }
+        let plan = StructurePlan()
+        try janisPlanPlacement([(source, tab)], destination: destination, folderId: folderId,
+                               wholeBrowser: session.map { janisWholeBrowser($0) } ?? true,
+                               allowedFolders: Set(session?.folders.values.map { $0 } ?? []), plan: plan, commander: window)
+        return try await janisCommit(plan, session: session) {
+            guard let session else { return true }
+            return self.janisTarget(self.number(for: tabId), session: session)?.1.id == tabId
+                && self.janisVisibleSpaces(session).contains { $0.0.id == destination.id }
+                && (self.janisWholeBrowser(session) || folderId.map(session.folders.values.contains) == true)
+        }
     }
 }

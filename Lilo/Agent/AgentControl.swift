@@ -17,6 +17,12 @@ final class AgentControl {
 
     private static let logger = Logger(liloCategory: "agent-control")
     let socketURL: URL
+    var janisRulesFileOverride: URL?
+    var janisRules = JanisRules()
+    var janisRulesWarning: String?
+    var janisPendingRuleTabs: [UUID: Date] = [:]
+    var janisRuleSweepRunning = false
+
     private(set) weak var context: BrowserContext?
     private var server: AgentSocketServer?
     private(set) var sessions: [AgentSession] = []

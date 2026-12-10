@@ -1988,6 +1988,10 @@
 		"selectRow": "Seleccionar {title}"
 	},
 	"native": {
+    "Restore": "Restaurar punto de control",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml línea %lld: regla no válida o archivo ilegible",
+    "Fix rules.yaml.": "Corrige rules.yaml.",
+    "Supply a URL with a host.": "Proporciona una URL con un servidor.",
     "Restore Checkpoint…": "Restaurar punto de control…",
     "Checkpoint is unavailable": "Punto de control no disponible",
     "List checkpoints.": "Enumera los puntos de control.",

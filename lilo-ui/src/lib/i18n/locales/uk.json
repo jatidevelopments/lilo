@@ -1988,6 +1988,10 @@
 		"selectRow": "Вибрати {title}"
 	},
 	"native": {
+    "Restore": "Відновити контрольну точку",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml, рядок %lld: недійсне правило або файл не читається",
+    "Fix rules.yaml.": "Виправте rules.yaml.",
+    "Supply a URL with a host.": "Укажіть URL з іменем хоста.",
     "Restore Checkpoint…": "Відновити контрольну точку…",
     "Checkpoint is unavailable": "Контрольна точка недоступна",
     "List checkpoints.": "Перегляньте список контрольних точок.",

@@ -1988,6 +1988,10 @@
 		"selectRow": "{title} selecteren"
 	},
 	"native": {
+    "Restore": "Herstelpunt terugzetten",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml regel %lld: ongeldige regel of onleesbaar bestand",
+    "Fix rules.yaml.": "Corrigeer rules.yaml.",
+    "Supply a URL with a host.": "Geef een URL met een host op.",
     "Restore Checkpoint…": "Herstelpunt terugzetten…",
     "Checkpoint is unavailable": "Herstelpunt niet beschikbaar",
     "List checkpoints.": "Toon de herstelpunten.",

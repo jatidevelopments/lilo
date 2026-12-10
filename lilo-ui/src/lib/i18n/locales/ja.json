@@ -1988,6 +1988,10 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
+    "Restore": "保存時点を復元",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml %lld 行目：無効なルールまたは読み取れないファイル",
+    "Fix rules.yaml.": "rules.yaml を修正してください。",
+    "Supply a URL with a host.": "ホストを含む URL を指定してください。",
     "Restore Checkpoint…": "保存時点を復元…",
     "Checkpoint is unavailable": "保存時点を利用できません",
     "List checkpoints.": "保存時点を一覧表示してください。",

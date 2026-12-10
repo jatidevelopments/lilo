@@ -508,6 +508,7 @@
 		ACB88CEE3EFCAC4DAE10AD07 /* WKBackendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5C05BC369876063A855749 /* WKBackendTests.swift */; };
 		ADA245153EE5B8FE65EBA139 /* BrowserProcessSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707DD0D47F5895FF57D2EE35 /* BrowserProcessSnapshot.swift */; };
 		ADA84B1F561E87C606957FBF /* ChromeAPIBackgroundPrelude.js in Resources */ = {isa = PBXBuildFile; fileRef = 3BB8ACFFF948B01F3F7036FF /* ChromeAPIBackgroundPrelude.js */; };
+		ADDC52051C1C3A4C7795C398 /* JanisRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0552561700936FB74C62D96 /* JanisRules.swift */; };
 		AE407BBECE84454C6FFD61C3 /* DownloadTabClosingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91771224C81841AE85FBE7C2 /* DownloadTabClosingTests.swift */; };
 		AE46206E6B4741992AD43060 /* WebViewPrivateAccessorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55DDFB66696986F176450780 /* WebViewPrivateAccessorsTests.swift */; };
 		AE4C34285DE346211452B1FE /* SystemPowerBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FECC304FF06C06D6169A35F4 /* SystemPowerBackend.swift */; };
@@ -1456,6 +1457,7 @@
 		CF6844C6C73A194C91D3B355 /* TerminalHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalHost.swift; sourceTree = "<group>"; };
 		CFA34442E360DB920045B2CA /* MainWindowController+TabGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+TabGlance.swift"; sourceTree = "<group>"; };
 		D02E6B9E162D7FF0E34A0109 /* ChromeNavigationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeNavigationPolicyTests.swift; sourceTree = "<group>"; };
+		D0552561700936FB74C62D96 /* JanisRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JanisRules.swift; sourceTree = "<group>"; };
 		D0A1D57CC01CE2CEED9FC5B6 /* AppShortcuts.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = AppShortcuts.strings; path = nl.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		D127FE22E412BD3725926CC1 /* ProfileSwitchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSwitchTests.swift; sourceTree = "<group>"; };
 		D1416D1717B2EC3814C87DBD /* ProcessManagerBridgeHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessManagerBridgeHandlerTests.swift; sourceTree = "<group>"; };
@@ -2955,6 +2957,7 @@
 			children = (
 				C5F7557A59F8BFB6296BBBB4 /* JanisAgentPolicy.swift */,
 				80E44FCAD7A04D09DA5F3ED4 /* JanisPagePDF.swift */,
+				D0552561700936FB74C62D96 /* JanisRules.swift */,
 				72BE1E5EFD2FD17D3426B8DB /* JanisStructureTools.swift */,
 			);
 			path = Janis;
@@ -3368,6 +3371,7 @@
 				B9ECEACFB8360FFB6362D83C /* JSDialogPresenter.swift in Sources */,
 				ECA09F42B83D12D29C2A3DF3 /* JanisAgentPolicy.swift in Sources */,
 				B78C2E52B2995A9F3C7DF0F5 /* JanisPagePDF.swift in Sources */,
+				ADDC52051C1C3A4C7795C398 /* JanisRules.swift in Sources */,
 				5DCF430CB32481021D383E85 /* JanisStructureTools.swift in Sources */,
 				9461BE291A169E4B6256392C /* KeepAwakeBridgeHandler.swift in Sources */,
 				B054C26A72C30A3DFD90BC6B /* KeepAwakeStatusItem.swift in Sources */,

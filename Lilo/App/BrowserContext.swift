@@ -140,6 +140,7 @@ final class BrowserContext {
     /// One degraded-database alert per subject (profile id, "settings", "session" or "conversations") per launch.
     private var notifiedDegradedDatabaseSubjects: Set<String> = []
     /// Spaces whose tab state could not be read this launch: they start empty and are never saved over it.
+    private var janisLastCheckpointSweep = Date.distantPast
     private var janisCheckpointTimer: DispatchSourceTimer?
     var unreadableSpaceIds: Set<UUID> = []
     private var bootstrapTask: Task<Void, Error>?
@@ -182,11 +183,19 @@ final class BrowserContext {
         installTabShareRouting()
         if !ProcessInfo.isRunningUnderXCTest {
             let timer = DispatchSource.makeTimerSource(queue: .main)
-            timer.schedule(deadline: .now() + 30, repeating: 60)
+            timer.schedule(deadline: .now() + 15, repeating: 15)
             timer.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
-                    do { try self?.agentControl.janisAutomaticCheckpoints() }
-                    catch { Self.logger.warning("Checkpoint sweep: \(error.localizedDescription, privacy: .private)") }
+                    guard let self else { return }
+                    self.agentControl.janisRunPendingRules()
+                    let now = Date()
+                    guard now.timeIntervalSince(self.janisLastCheckpointSweep) >= 60 else { return }
+                    self.janisLastCheckpointSweep = now
+                    do {
+                        try self.agentControl.janisAutomaticCheckpoints()
+                    } catch {
+                        Self.logger.warning("Checkpoint sweep: \(error.localizedDescription, privacy: .private)")
+                    }
                 }
             }
             janisCheckpointTimer = timer

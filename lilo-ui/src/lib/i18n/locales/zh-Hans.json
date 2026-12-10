@@ -1988,6 +1988,10 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+    "Restore": "恢复保存点",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml 第 %lld 行：规则无效或文件无法读取",
+    "Fix rules.yaml.": "修正 rules.yaml。",
+    "Supply a URL with a host.": "提供包含主机名的网址。",
     "Restore Checkpoint…": "恢复保存点…",
     "Checkpoint is unavailable": "保存点不可用",
     "List checkpoints.": "列出保存点。",

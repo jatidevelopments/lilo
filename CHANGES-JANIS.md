@@ -163,4 +163,16 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 
 ### R-S2 · Sicherungspunkte
 
-Dauerhafte Profile speichern ihren Strukturstand in SQLite, mit 48 Stunden Aufbewahrung und automatischer Sicherung im Zehnminutentakt. Im Menü „Verlauf“ lässt sich ein Sicherungspunkt anhand seines Zeitstempels auswählen. MCP bietet `checkpoint_create`, `checkpoint_list` und `checkpoint_restore`. Die Wiederherstellung verwendet den Struktur-Batch einschließlich Archiv und Undo. Bei inzwischen in andere Spaces verschobenen Tab-IDs oder geschützten Tabs, die archiviert werden müssten, meldet sie einen Konflikt.
+Dauerhafte Profile speichern ihren Strukturstand in SQLite, mit 48 Stunden Aufbewahrung und automatischer Sicherung im Zehnminutentakt. Im Menü „Verlauf“ lässt sich ein Sicherungspunkt anhand seines Zeitstempels auswählen. MCP bietet `checkpoint_create`, `checkpoint_list` und `checkpoint_restore`. Die Wiederherstellung verwendet den Struktur-Batch einschließlich Archiv und Undo. Spaces, die nach dem Sicherungspunkt entstanden sind, bleiben erhalten. Bei inzwischen in andere Spaces verschobenen Tab-IDs, geschützten Ordnern mit Änderungen oder nicht archivierbaren Tabs meldet die Wiederherstellung einen Konflikt.
+
+### R-S1 · Sortier-Regeln
+
+Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Parser. Daher liest der Fork eine kleine YAML-Teilmenge ohne neue Abhängigkeit: eine geordnete Liste, zwei Leerzeichen für Folgefelder und doppelt zitierte Werte. Leerzeilen und ganze Kommentarzeilen sind erlaubt.
+
+```yaml
+- url: "*.ryla.ai"
+  space: "RYLA"
+  folder: "App"
+```
+
+`url` vergleicht den Host, bei einem Muster mit `://` die ganze URL. `title` vergleicht den Titel. `*` ist ein Platzhalter, beide Felder müssen bei gemeinsamer Angabe passen. Die erste passende Regel gewinnt. `rules_explain` zeigt alle Treffer in Dateireihenfolge und die Auswahl. Eine ungültige Datei meldet ihre Zeile und lässt den letzten gültigen Stand für Erklärungen im Speicher. Automatik und `rules_apply` pausieren bei einem Dateifehler. Zielnamen müssen im selben Profil eindeutig sein.

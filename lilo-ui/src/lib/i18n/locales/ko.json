@@ -1988,6 +1988,10 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
+    "Restore": "저장 지점 복원",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml %lld행: 잘못된 규칙 또는 읽을 수 없는 파일",
+    "Fix rules.yaml.": "rules.yaml을 수정하세요.",
+    "Supply a URL with a host.": "호스트가 포함된 URL을 입력하세요.",
     "Restore Checkpoint…": "저장 지점 복원…",
     "Checkpoint is unavailable": "저장 지점을 사용할 수 없습니다",
     "List checkpoints.": "저장 지점 목록을 확인하세요.",

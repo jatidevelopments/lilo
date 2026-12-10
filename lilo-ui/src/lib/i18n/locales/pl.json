@@ -1988,6 +1988,10 @@
 		"selectRow": "Zaznacz {title}"
 	},
 	"native": {
+    "Restore": "Przywróć punkt zapisu",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml wiersz %lld: nieprawidłowa reguła lub nieczytelny plik",
+    "Fix rules.yaml.": "Popraw rules.yaml.",
+    "Supply a URL with a host.": "Podaj adres URL z nazwą hosta.",
     "Restore Checkpoint…": "Przywróć punkt zapisu…",
     "Checkpoint is unavailable": "Punkt zapisu jest niedostępny",
     "List checkpoints.": "Wyświetl punkty zapisu.",

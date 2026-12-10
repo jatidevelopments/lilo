@@ -240,8 +240,11 @@ extension MainWindowController {
                 guard response == .alertFirstButtonReturn, let self,
                       let raw = picker.selectedItem?.representedObject as? String, let checkpoint = UUID(uuidString: raw) else { return }
                 Task { @MainActor in
-                    do { _ = try await self.context.agentControl.janisRestoreCheckpoint(checkpoint, profileId: profileId) }
-                    catch { self.showJanisCheckpointError(error, in: window) }
+                    do {
+                        _ = try await self.context.agentControl.janisRestoreCheckpoint(checkpoint, profileId: profileId)
+                    } catch {
+                        self.showJanisCheckpointError(error, in: window)
+                    }
                 }
             }
         } catch {

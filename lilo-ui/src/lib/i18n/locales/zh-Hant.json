@@ -1988,6 +1988,10 @@
 		"selectRow": "選取 {title}"
 	},
 	"native": {
+    "Restore": "還原儲存點",
+    "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml 第 %lld 行：規則無效或檔案無法讀取",
+    "Fix rules.yaml.": "修正 rules.yaml。",
+    "Supply a URL with a host.": "提供包含主機名稱的網址。",
     "Restore Checkpoint…": "還原儲存點…",
     "Checkpoint is unavailable": "儲存點無法使用",
     "List checkpoints.": "列出儲存點。",

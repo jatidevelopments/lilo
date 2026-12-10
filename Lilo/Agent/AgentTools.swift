@@ -18,6 +18,10 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("rules_explain", "Explain the first matching sorting rule and any later matches.",
+             ["url": prop("string", "Tab URL."), "title": prop("string", "Tab title.")], required: ["url"]),
+        tool("rules_apply", "Apply the first matching sorting rule as a structure batch.",
+             ["tabId": prop("integer", "Target tab ID.")], required: ["tabId"]),
         tool("checkpoint_create", "Save a structure checkpoint for a persistent profile.",
              ["profileId": prop("string", "Persistent profile ID.")], required: ["profileId"]),
         tool("checkpoint_list", "List structure checkpoints for a persistent profile.",
@@ -280,6 +284,10 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "rules_explain":
+            return [.text(json(try control.janisExplainRules(arguments)))]
+        case "rules_apply":
+            return [.text(json(try await control.janisApplyRuleTool(arguments, session: session)))]
         case "checkpoint_create", "checkpoint_list", "checkpoint_restore":
             return [.text(json(try await control.janisCheckpointTool(name, arguments, session: session)))]
         case "batch_undo":

@@ -545,6 +545,9 @@ final class MainWindowController: NSWindowController {
             deletedTabs = (spaceId, Set(context.browserState.space(id: spaceId)?.spaceTab.tabIds(inFolder: folderId) ?? []))
         }
         let changes = try browserRuntimeCoordinator.apply(command, structureCommitted: structureCommitted)
+        if case let .createTab(_, tab, _) = command, tab.kind == .web {
+            context.agentControl.janisScheduleRule(for: tab.id)
+        }
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
         if let deletedTabs {
             if let host = context.windows.windows(showing: deletedTabs.spaceId).first {

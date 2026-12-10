@@ -1,4 +1,6 @@
 {
+  "rules_explain": "Explains which sorting rules match and why the first one wins.",
+  "rules_apply": "Applies the first matching rule to an accessible tab as a structure batch.",
   "checkpoint_create": "Saves the structure of one persistent profile.",
   "checkpoint_list": "Lists available checkpoints for a persistent profile.",
   "checkpoint_restore": "Restores a checkpoint as a structure batch and archives newer tabs.",
