@@ -160,7 +160,9 @@ struct JanisNotes: Sendable {
         let request: Data
         let expectedPrefix: Data
         let byteCount: Int
+        let original: Data?
         var committed: Bool
+        var rejected: Bool?
     }
 
     func apply(_ mode: WriteMode, path: String, text: String, operationId: UUID, base: Snapshot?) throws {
@@ -180,7 +182,7 @@ struct JanisNotes: Sendable {
             do { current = try snapshot(openNote(directory, name)) } catch Failure.notFound { current = nil }
             if FileManager.default.fileExists(atPath: record.path) {
                 var receipt = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: record))
-                guard receipt.request == request, receipt.path == path else { throw Failure.conflict }
+                guard receipt.request == request, receipt.path == path, receipt.rejected != true else { throw Failure.conflict }
                 if receipt.committed { return }
                 if let current {
                     let bytes = contents(current.text, base: current, normalize: false)
@@ -191,6 +193,7 @@ struct JanisNotes: Sendable {
                         return
                     }
                 }
+                guard receipt.original == current?.digest else { throw Failure.conflict }
             }
             guard current == base else { throw Failure.conflict }
             let bytes: Data
@@ -209,15 +212,21 @@ struct JanisNotes: Sendable {
                 bytes = existing
             }
             var receipt = Receipt(path: path, request: request, expectedPrefix: Data(SHA256.hash(data: bytes)),
-                                  byteCount: bytes.count, committed: false)
+                                  byteCount: bytes.count, original: current?.digest, committed: false)
             try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
-            try replace(bytes, directory: directory, name: name, base: current)
+            do {
+                try replace(bytes, directory: directory, name: name, base: current)
+            } catch {
+                receipt.rejected = true
+                try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
+                throw error
+            }
             receipt.committed = true
             try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
         }
     }
 
-    func search(_ query: String, limit: Int = 20) -> [String] {
+    func search(_ query: String, limit: Int = 20, includeContents: Bool = true) -> [String] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard limit > 0, !term.isEmpty, let files = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]
