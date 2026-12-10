@@ -1,5 +1,7 @@
 ## API web [#web-apis]
 
+- **Espaces privés :** chaque onglet privé dispose de ses propres cookies, de son propre stockage et de ses propres service workers, comme dans Safari. Dans Chrome, les fenêtres de navigation privée les partagent. Un onglet ouvert depuis un onglet privé (⌘-clic ou « Ouvrir dans un nouvel onglet ») démarre sans connexion aux sites. Une fenêtre contextuelle ouverte par la page conserve la session de la page qui l'a ouverte.
+
 `navigator.serial`, `window.EyeDropper` et `window.documentPictureInPicture` n'existent que dans les
 contextes sécurisés, comme dans Chrome, mais Safari n'en a aucune : une page qui teste leur présence peut distinguer un onglet Lilo de
 Safari, dont Lilo affiche l'agent utilisateur.

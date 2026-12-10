@@ -1,8 +1,141 @@
 ## Onglets et pages [#tabs-and-pages]
 
+### `folder_create` [#folder_create]
+
+Crée un dossier et renvoie son identifiant ainsi que celui du lot enregistré.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `spaceId` | `string` | oui | Identifiant de l'espace. |
+| `name` | `string` | oui | Nom du dossier. |
+
+### `folder_rename` [#folder_rename]
+
+Renomme un dossier existant dans son espace.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `spaceId` | `string` | oui | Identifiant de l'espace. |
+| `folderId` | `string` | oui | Identifiant du dossier. |
+| `name` | `string` | oui | Nouveau nom du dossier. |
+
+### `folder_delete` [#folder_delete]
+
+Supprime un dossier vide. S'il contient des onglets, déplacez-les ou archivez-les d'abord.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `spaceId` | `string` | oui | Identifiant de l'espace. |
+| `folderId` | `string` | oui | Identifiant du dossier. |
+
+### `tabs_dedupe` [#tabs_dedupe]
+
+Ferme les doublons les plus anciens d'une URL dans un espace, en ignorant les fragments et en conservant les onglets protégés.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `spaceId` | `string` | oui | Identifiant de l'espace. |
+
+### `rules_explain` [#rules_explain]
+
+Indique quelles règles de tri correspondent et explique pourquoi la première s'applique.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `url` | `string` | oui | URL de l'onglet. |
+| `title` | `string` | non | Titre de l'onglet. |
+
+### `rules_apply` [#rules_apply]
+
+Applique la première règle correspondante à un onglet accessible dans un lot de modifications de structure.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `tabId` | `integer` | oui | Identifiant de l'onglet cible. |
+
+### `checkpoint_create` [#checkpoint_create]
+
+Enregistre la structure d'un profil persistant.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `profileId` | `string` | oui | Identifiant du profil persistant. |
+
+### `checkpoint_list` [#checkpoint_list]
+
+Liste les points de restauration disponibles pour un profil persistant.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `profileId` | `string` | oui | Identifiant du profil persistant. |
+
+### `checkpoint_restore` [#checkpoint_restore]
+
+Restaure un point de restauration dans un lot de modifications de structure et archive les onglets plus récents.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `profileId` | `string` | oui | Identifiant du profil persistant. |
+| `checkpointId` | `string` | oui | Identifiant du point de restauration. |
+
+### `batch_undo` [#batch_undo]
+
+Rétablit la structure précédente des onglets et dossiers pour un lot associé à cette connexion.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `batchId` | `string` | oui | Identifiant du lot enregistré. |
+
+### `structure_batch` [#structure_batch]
+
+Enregistre une liste ordonnée d'opérations sur les onglets et dossiers dans un seul lot au sein d'un profil.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `steps` | `array` de `object` | oui |  |
+| `steps[].name` | `string` : `tabs_move`, `folder_create`, `folder_rename`, `folder_delete`, `tabs_close`, `tabs_archive`, `tabs_dedupe` | oui |  |
+| `steps[].input` | `object` | oui | Arguments de l'opération indiquée. |
+
+### `tabs_archive` [#tabs_archive]
+
+Archive les onglets dans un même profil et les retire de la liste des onglets.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `tabIds` | `array` de `integer` | oui |  |
+
+### `tabs_close` [#tabs_close]
+
+Ferme un ensemble d'onglets dans un même profil et renvoie l'identifiant du lot enregistré.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `tabIds` | `array` de `integer` | oui |  |
+
+### `tabs_move` [#tabs_move]
+
+Déplace des onglets vers un espace ou un dossier du même profil et renvoie l'identifiant du lot enregistré.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `tabIds` | `array` de `integer` | oui |  |
+| `spaceId` | `string` | oui | Identifiant de l'espace de destination. |
+| `folderId` | `string` | non | Identifiant facultatif du dossier de destination. |
+
 ### `tabs_list` [#tabs_list]
 
-Liste les espaces et onglets accessibles dans les profils en mode Navigateur entier.
+Liste les espaces et les onglets accessibles dans les différents profils en mode Navigateur entier.
+
+Aucun paramètre.
+
+### `download` [#download]
+
+Télécharge un fichier HTTP(S) dans le profil de l'onglet cible et renvoie son identifiant, son état, son chemin, sa taille et son empreinte SHA-256.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `tabId` | `integer` | oui | Identifiant de l'onglet cible. |
+| `url` | `string` | oui | URL du fichier. |
 
 ### `page_pdf` [#page_pdf]
 
@@ -10,7 +143,7 @@ Imprime la page cible au format PDF A4 dans Téléchargements/lilo et renvoie le
 
 | Paramètre | Type | Requis | Description |
 | --- | --- | --- | --- |
-| `tabId` | `integer` | oui | Identifiant de l’onglet cible. |
+| `tabId` | `integer` | oui | Identifiant de l'onglet cible. |
 
 ### `tabs_context_mcp` [#tabs_context_mcp]
 
@@ -23,12 +156,12 @@ Liste les onglets du dossier de l'agent (son groupe d'onglets), et peut créer l
 
 ### `tabs_create_mcp` [#tabs_create_mcp]
 
-Ouvre un nouvel onglet vide dans le dossier de l'agent, en arrière-plan, éventuellement dans un espace privé propre à l'agent qui ne partage ni cookies ni connexions avec ses autres onglets.
+Ouvre un nouvel onglet vide dans le dossier de l'agent. L'espace par défaut utilise un stockage temporaire réservé à la connexion.
 
 | Paramètre | Type | Requis | Description |
 | --- | --- | --- | --- |
 | `title` | `string` | non | Ce sur quoi vous travaillez, en 2 à 4 mots : le nom de votre groupe que voit l'utilisateur, et le groupe dans lequel va l'onglet. |
-| `isolated` | `boolean` | non | True pour un onglet dans votre propre espace privé : il ne partage ni cookie, ni stockage, ni connexion avec vos autres onglets, comme un nouveau visiteur ou un second utilisateur. Vos onglets isolés partagent un même ensemble de cookies, qui disparaît lorsque vous vous déconnectez. |
+| `isolated` | `boolean` | non | Si vrai, ouvre un onglet dans l'espace temporaire de la connexion, même si un autre profil est sélectionné. Les cookies et les données de cet espace sont supprimés à la déconnexion. |
 
 ### `tabs_close_mcp` [#tabs_close_mcp]
 
@@ -116,7 +249,7 @@ Exécute du JavaScript dans la page et renvoie la valeur de sa dernière express
 
 ### `fetch` [#fetch]
 
-Envoie une requête HTTP depuis un onglet comme le ferait sa page, avec son origine et ses cookies ; une requête autre que GET ou HEAD dans l'un de vos profils attend votre approbation.
+Envoie une requête HTTP depuis un onglet comme le ferait sa page, avec son origine et ses cookies. Les méthodes d'écriture nécessitent une approbation et sont indisponibles dans les onglets personnels.
 
 | Paramètre | Type | Requis | Description |
 | --- | --- | --- | --- |
@@ -248,7 +381,7 @@ Aucun paramètre.
 
 ### `switch_profile` [#switch_profile]
 
-Déplace les onglets de l'agent vers un autre profil afin qu'il puisse agir avec les connexions de ce profil, une fois que vous avez autorisé ce profil.
+Sélectionne le profil des prochains onglets ouverts par l'agent. Un profil utilisateur nécessite une approbation.
 
 | Paramètre | Type | Requis | Description |
 | --- | --- | --- | --- |
@@ -256,11 +389,9 @@ Déplace les onglets de l'agent vers un autre profil afin qu'il puisse agir avec
 
 ### `reset_profile` [#reset_profile]
 
-Efface les cookies, le stockage, le cache et l'historique du profil Agents et recharge les onglets de l'agent ; il ne touche jamais à vos propres profils.
+Ferme les onglets temporaires de la connexion et supprime leur stockage en mémoire.
 
-| Paramètre | Type | Requis | Description |
-| --- | --- | --- | --- |
-| `wait` | `number` | non | Secondes d'attente pour que les autres agents ferment leurs onglets, jusqu'à 600 (0 par défaut). |
+Aucun paramètre.
 
 ## Outils de développement [#developer-tools]
 
