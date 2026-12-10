@@ -126,7 +126,7 @@ final class ReportsDocumentTests: XCTestCase {
             """
         try Data(html.utf8).write(to: page)
         try Data("private".utf8).write(to: root.appendingPathComponent("secret.txt"))
-        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII="))
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
         try png.write(to: root.appendingPathComponent("image.png"))
         let resources = ReportsResources(page: page)
         let web = WKWebView(frame: .zero, configuration: WKEngineFactory.reportConfiguration(handler: resources))
