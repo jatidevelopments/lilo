@@ -330,6 +330,7 @@ export const demoMenus: DemoMenuItem[] = [
     separator,
     command("Reopen Last Closed Tab", "reopenTab", "tab.reopenClosed", "⇧⌘T"),
     live("Recently Closed", "recentlyClosed", "No Closed Tabs"),
+    mac("Restore Checkpoint…"),
     command("Archived Tabs…", "archivedTabs", "history.archivedTabs"),
     separator,
     live("Recently Visited", "recentlyVisited", "No History"),
