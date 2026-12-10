@@ -123,8 +123,10 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testStoppedAgentRunsNoFurtherActions() async throws {
+        let workProfile = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
+        let switched = await switchToUserProfile(profile: workProfile)
+        XCTAssertFalse(switched.isError, switched.text)
         let tab = try await agentTab(showing: Self.page)
-        // Shown, the tab outlives its agent for the check below.
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
         let batch = Task { [client] in
             await client!.callTool("browser_batch", ["actions": [
@@ -689,9 +691,12 @@ final class AgentComputerToolTests: AgentToolTestCase {
     func testRecordingExportsGIF() async throws {
         let tab = try await agentTab(showing: Self.page)
         let name = "lilo-agent-test-\(UUID().uuidString.prefix(8)).gif"
-        _ = await client.callTool("gif_creator", ["tabId": tab, "action": "start_recording"])
-        _ = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 50]])
-        _ = await client.callTool("gif_creator", ["tabId": tab, "action": "stop_recording"])
+        let started = await client.callTool("gif_creator", ["tabId": tab, "action": "start_recording"])
+        XCTAssertFalse(started.isError, started.text)
+        let clicked = await client.callTool("computer", ["tabId": tab, "action": "left_click", "coordinate": [120, 50]])
+        XCTAssertFalse(clicked.isError, clicked.text)
+        let stopped = await client.callTool("gif_creator", ["tabId": tab, "action": "stop_recording"])
+        XCTAssertTrue(stopped.text.contains("2 frames"), stopped.text)
 
         let reply = await client.callTool("gif_creator", ["tabId": tab, "action": "export", "filename": name])
 

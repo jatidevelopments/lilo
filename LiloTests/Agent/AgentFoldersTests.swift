@@ -294,17 +294,17 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertNil(engine.view.superview)
     }
 
-    func testDisposableTabMovedOutOfFolderRemainsOwnedByConnection() async throws {
+    func testTabMovedOutOfFolderIsNoLongerVisibleAndShowsItsOwnDialogs() async throws {
         let number = try await newAgentTab()
         let engine = try engine(forTab: number)
         _ = try window.applyBrowserCommand(.moveSidebarItem(
             spaceId: try XCTUnwrap(agentsSpaceId), kind: .tab, itemId: try tabId(of: number), parentFolderId: nil, section: .unpinned, insert: .index(0)
         ))
 
-        XCTAssertNotNil(engine.agentDialogHandler)
-        XCTAssertTrue(engine.isAgentControlled)
+        XCTAssertNil(engine.agentDialogHandler)
+        XCTAssertFalse(engine.isAgentControlled)
         let tabs = try await availableTabs()
-        XCTAssertEqual(tabs.first?["tabId"] as? Int, number)
+        XCTAssertTrue(tabs.isEmpty)
     }
 
     func testAFolderTheUserMovesToTheirSpaceFillsTheWindowAgainWithoutAnAgentCall() async throws {

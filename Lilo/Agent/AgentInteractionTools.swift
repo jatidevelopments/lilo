@@ -240,7 +240,7 @@ enum AgentInteractionTools {
                 control.recordingTabs.remove(tab.id)
                 return [.text("Frames cleared")]
             case "export":
-                guard let frames = control.recordings[tab.id], !frames.isEmpty else { throw AgentToolError("No recording is available", nextStep: "Start a recording.") }
+                guard let frames = control.recordings[tab.id], !frames.isEmpty else { throw AgentToolError("Nothing recorded", nextStep: "Start a recording.") }
                 let filename = arguments["filename"] as? String
                 let url = try await Task.detached { try exportGIF(frames, filename: filename) }.value
                 control.recordings[tab.id] = nil
@@ -597,8 +597,12 @@ enum AgentInteractionTools {
     private static func recordFrame(_ engine: WKWebViewTab, tabId: UUID, control: AgentControl) async {
         let size = engine.wkWebView.bounds.size
         // One pixel per point, as screenshots: a Retina frame would be four times the memory for the same GIF.
-        guard let image = await engine.takeSnapshot()?.snapshotPixels,
-              let frame = await Task.detached(operation: { scaled(image, width: Int(size.width), height: Int(size.height)) }).value else { return }
+        let configuration = WKSnapshotConfiguration()
+        // Parked views may never deliver a screen update, even after WebKit has drawn the page.
+        configuration.afterScreenUpdates = false
+        guard let image = (try? await engine.wkWebView.takeSnapshot(configuration: configuration))?.snapshotPixels,
+              let frame = await Task.detached(operation: { scaled(image, width: Int(size.width), height: Int(size.height)) }).value,
+              control.recordingTabs.contains(tabId) else { return }
         // A recording that never stops keeps only the latest frames, 256 MB of them at most.
         let limit = max(1, min(300, 256 * 1024 * 1024 / max(frame.bytesPerRow * frame.height, 1)))
         let count = control.recordings[tabId, default: []].count

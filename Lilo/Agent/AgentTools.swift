@@ -131,6 +131,11 @@ enum AgentTools {
             let profile = control.janisProfile(of: space)
             AgentCallSent.current?.profile = profile.rawValue
             try JanisAgentPolicy.check(name, level: level, arguments: arguments, profile: profile, own: owned)
+            await control.wake(tabNumber: control.number(for: tab.id))
+            try Task.checkCancellation()
+            guard let resolved = control.janisTarget(arguments["tabId"], session: session),
+                  resolved.0.id == space.id, resolved.1.id == tab.id, resolved.2 == owned,
+                  !session.janisStopped, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
             return try await JanisAgentPolicy.$foreignTab.withValue(tab.id) {
                 if JanisAgentPolicy.requiresConsent(level, profile: profile) {
                     guard control.context?.browserState.liveEngine(forTab: tab.id) != nil else {
@@ -225,6 +230,7 @@ enum AgentTools {
                     throw AgentToolError("Could not create the private space")
                 }
                 let tab = try control.createTab(inFolder: nil, space: space, host: host)
+                session.explicitIsolatedTabIds.insert(tab.id)
                 control.refreshControlledTabs()
                 return [.text("Created a tab in the disposable Space. Tab ID: \(control.number(for: tab.id))")]
             }

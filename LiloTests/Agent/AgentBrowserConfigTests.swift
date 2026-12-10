@@ -46,8 +46,8 @@ final class AgentBrowserConfigTests: AgentToolTestCase {
             "app": Bundle.main.bundleIdentifier ?? "",
             "features.contentBlocker": false,
             "features.defaultZoom": 1.25,
-            "agent.profile": "Agents",
-            "agent.askBeforeActions": false,
+            "agent.profile": "Disposable",
+            "agent.askBeforeActions": true,
             "agent.actionLog": false
         ]
         XCTAssertEqual(Set(AgentBrowserConfig.allowlist), Set(expected.keys), "the test's table must cover the whole allowlist")

@@ -192,7 +192,8 @@ extension MainWindowController {
         let isLastOpenTabInSpace = tabManager.openTabs.count == 1
         let shouldOpenReplacementNewTab = isLastOpenTabInSpace && !isBlankNewTab
 
-        if isLastOpenTabInSpace, context.spaceManager?.space(with: spaceId)?.isPrivate == true {
+        let connectionOwnsSpace = context.agentControl.sessions.contains { $0.isolatedSpaceId == spaceId }
+        if isLastOpenTabInSpace, !connectionOwnsSpace, context.spaceManager?.space(with: spaceId)?.isPrivate == true {
             do {
                 try deleteSpace(id: spaceId)
             } catch {
@@ -203,7 +204,8 @@ extension MainWindowController {
 
         // Agents open their tabs in their own folders, so a blank tab there would only sit unused: the
         // window moves to its neighbour, and with no agent connected the bar leaves the space out.
-        if isLastOpenTabInSpace, case let agentsSpaceIds = context.settingsStore?.agentsSpaceIds ?? [], agentsSpaceIds.contains(spaceId),
+        if isLastOpenTabInSpace, case let agentsSpaceIds = context.settingsStore?.agentsSpaceIds ?? [],
+           connectionOwnsSpace || agentsSpaceIds.contains(spaceId),
            let neighbour = context.spaceManager?.spaces.last(where: { !agentsSpaceIds.contains($0.id) && !$0.isPrivate }) {
             _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id))
             tabManager.discardPreparedTabRuntime(for: id)

@@ -153,7 +153,7 @@ final class AgentFetchRunTests: AgentToolTestCase {
         let reply = await client.callTool("run", ["code": "try { await tool('get_page_text', { tabId: 9999 }) } catch (e) { return 'caught: ' + e.message }"])
 
         XCTAssertFalse(reply.isError, reply.text)
-        XCTAssertTrue(reply.text.hasPrefix("caught: Tab 9999 not found"), reply.text)
+        XCTAssertTrue(reply.text.hasPrefix("caught: Tab is unavailable"), reply.text)
     }
 
     func testRunStopsAtTheToolCallCap() async throws {

@@ -181,6 +181,12 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let tab = try await newAgentTab()
         let engine = try engine(forTab: tab)
         engine.wkWebView.loadHTMLString("<iframe srcdoc='<button>Continue</button>'></iframe>", baseURL: nil)
+        let loaded = await pollUntil {
+            guard !engine.wkWebView.isLoading else { return false }
+            return (try? await self.js("document.querySelector('iframe')?.contentDocument?.body?.textContent", tab: tab)) as? String == "Continue"
+        }
+        XCTAssertTrue(loaded, "The fixture must finish loading before consent is requested")
+        guard loaded else { return }
         let find = Task { [client] in await client!.callTool("find", ["tabId": tab, "query": "Continue"]) }
         try await answer()
         let found = await find.value

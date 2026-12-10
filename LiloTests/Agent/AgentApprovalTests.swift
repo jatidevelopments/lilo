@@ -138,6 +138,7 @@ final class AgentApprovalTests: AgentToolTestCase {
     }
 
     func testAConversationsRowTurnsAmberWhileItsAgentsQuestionWaits() async throws {
+        context.settingsStore!.set(JanisAgentPolicy.workKey, value: space.profileId.uuidString)
         let folder = TabFolder(spaceId: space.id, name: "Conversation", color: "#795ceb")
         let conversation = Tab(title: "Conversation", spaceId: space.id, kind: .agent, cwd: NSTemporaryDirectory(), agentId: "test-agent")
         _ = try window.applyBrowserCommand(.createFolder(spaceId: space.id, folder: folder, section: .unpinned))

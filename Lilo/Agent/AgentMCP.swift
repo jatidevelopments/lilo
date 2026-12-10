@@ -89,6 +89,9 @@ enum AgentMCP {
             guard !Task.isCancelled else { return nil }
             let name = params["name"] as? String ?? ""
             let arguments = params["arguments"] as? [String: Any] ?? [:]
+            guard JanisAgentPolicy.levels[name] != nil else {
+                return result(id: id, failureReply(AgentToolError("Tool is unavailable")))
+            }
             QuitSource.noteAgentTool(name)
             session.activeCalls += 1
             let startedAt = Date()
@@ -211,7 +214,7 @@ enum AgentMCP {
                 let code = sent.write && interrupted ? "unclear_outcome" : source?.code ?? "unsupported"
                 let failure = AgentToolError(source?.message ?? "The browser could not complete the action", code: code, consent: source?.consent ?? sent.consent, nextStep: code == source?.code ? source?.nextStep : nil)
                 record(false, failure.code)
-                return result(id: id, failureReply(failure, possibleCommit: sent.write))
+                return result(id: id, failureReply(failure, possibleCommit: sent.write, warnings: warning))
             }
         default:
             return self.error(id: id, code: -32601, message: "Method not found: \(method)")
@@ -219,13 +222,13 @@ enum AgentMCP {
     }
 
     // janis: A single machine-readable recovery instruction accompanies each tool error.
-    private static func failureReply(_ failure: AgentToolError, possibleCommit: Bool = false) -> [String: Any] {
+    private static func failureReply(_ failure: AgentToolError, possibleCommit: Bool = false, warnings: [String] = []) -> [String: Any] {
         let code = JanisToolCode(rawValue: failure.code ?? "") ?? .unsupported
         var meta = ["lilo/errorCode": code.rawValue, "lilo/nextStep": failure.nextStep ?? code.nextStep]
         if let consent = failure.consent { meta["lilo/consent"] = consent.rawValue }
         var metadata: [String: Any] = meta
         if possibleCommit { metadata["lilo/possibleCommit"] = true }
-        return ["content": [AgentContent.text("[\(code.rawValue)] \(failure.message)").json], "isError": true, "_meta": metadata]
+        return ["content": [AgentContent.text((warnings + ["[\(code.rawValue)] \(failure.message)"]).joined(separator: "\n")).json], "isError": true, "_meta": metadata]
     }
 
     private static func welcome(_ session: AgentSession, control: AgentControl) {

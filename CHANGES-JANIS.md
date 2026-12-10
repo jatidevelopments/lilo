@@ -39,7 +39,7 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 
 ## Bekannte rote Tests (umgebungsbedingt)
 
-`PageSnapshotServiceRegionSelectionTests.testTheCaptureIsWhatWasSelectedOnAZoomedScrolledPage`, `AgentDevToolsTests.testCallRacingReleaseLeavesNoOverride`, `AgentDevToolsTests.testEmulationEndsWithTheTab` erwarten einen Retina-Hauptbildschirm (Faktor 2). Mit dem Samsung C49 (Faktor 1) als Hauptbildschirm sind sie rot, im ersten vollen Lauf (Retina) waren sie grün. Nicht vom Fork verursacht.
+`PageSnapshotServiceRegionSelectionTests.testTheCaptureIsWhatWasSelectedOnAZoomedScrolledPage`, `AgentDevToolsTests.testCallRacingReleaseLeavesNoOverride`, `AgentDevToolsTests.testEmulationEndsWithTheTab` erwarten einen Retina-Hauptbildschirm (Faktor 2). Mit dem Samsung C49 (Faktor 1) als Hauptbildschirm sind sie rot, im ersten vollen Lauf (Retina) waren sie grün. Die Beobachtung stammt vom Stand vor Phase 1 (Commit `046e4a75`). Im gezielten Phase-1-Lauf meldeten die beiden DevTools-Tests zusätzlich aktive Inspector-Overrides nach dem Loslassen. Beide lesen den Ausgangsfaktor dynamisch. Insbesondere das weiterhin aktive Print-Medium und die offene Inspector-Verbindung sind eigene Release-Regressionen.
 
 ## Phase 1 · Profile, Agentenrechte und Stopp
 
@@ -82,7 +82,7 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `AgentFoldersTests.testResetRefusedInAUserProfile`: Der Fehlervertrag wird über `unsupported` geprüft.
 - `AgentFoldersTests.testClosedTabReportsNotFound`: Der Fehlervertrag wird über `not_found` geprüft.
 - `AgentFoldersTests.testHandedTabJoinsFolder`: Die Übergabe findet im selben Profil statt.
-- `AgentFoldersTests.testDisposableTabMovedOutOfFolderRemainsOwnedByConnection`: Die Verbindung besitzt ihren gesamten Wegwerf-Space.
+- `AgentFoldersTests.testTabMovedOutOfFolderIsNoLongerVisibleAndShowsItsOwnDialogs`: Ein aus dem Ordner verschobener Tab wird wieder freigegeben. Sein Wegwerf-Speicher lebt bis zur Trennung (§2.1, R-A1).
 - `AgentFoldersTests.testAFolderTheUserMovesToTheirSpaceFillsTheWindowAgainWithoutAnAgentCall`: Neuer Tab nach der Profilwahl, danach Verschieben im selben Profil.
 - `AgentFoldersTests.testABridgeThatReconnectsStartsWithNoDisposableTabs`: Wiederverbindung bekommt keine alten Tabs oder Viewports.
 - `AgentFoldersTests.testAnAgentRelaunchedThroughANewLauncherStartsWithNoDisposableTabs`: Gleiche Signatur stellt Wegwerf-Tabs nicht wieder her.
@@ -110,3 +110,15 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `AgentClientPermissionsTests.testAppPermissionDoesNotBypassTheGateAndRevocationClearsIt`: Die App-Ausnahme unterdrückt die Folgenfrage nicht, Widerruf löscht sie weiterhin.
 - `AgentComputerToolTests.testAClickWaitsForTheRequestItStartedThenNamesOneStillRunning`: Neutrales Steuerelement hält die Netzwerk-Fixture unabhängig von der Folgenfrage.
 - `AgentCaptureTests.testToolsAreListed`: Die Liste enthält das in Phase 1 veröffentlichte `tabs_list`.
+
+
+### Rest-Fixes nach dem ersten gezielten Lauf
+
+- Ordner-Release und Verbindungstrennung räumen Inspector, gehaltene Requests, Cursor, Rahmen und Dialoge auf. Ein leerer Wegwerf-Space bleibt bis zur Trennung, zum Reset oder zum Stopp erhalten (§2.1, R-B2, R-A1).
+- Geparkte Tabs warten vor dem nächsten Werkzeug auf WebKits Sichtbarkeitswechsel (R-B4). GIF-Aufnahmen verwenden den bereits gerenderten Stand ohne Warten auf ein Bildschirm-Update.
+- Unbekannte Werkzeuge werden vor der Ausführung abgewiesen. Überlappungswarnungen bleiben auch bei Fehlerantworten erhalten (R-A4).
+- `AgentBrowserConfigTests.testEveryAllowlistedKeySerializes`: `Disposable` ist der Standard (§2.1, R-B2), erkannte Folgen erfordern Freigabe und melden daher `askBeforeActions: true` (§2.2, R-A3).
+- `AgentComputerToolTests.testStoppedAgentRunsNoFurtherActions`: Der Test prüft den Klick-Zähler in einem Arbeitstab, weil dessen Speicher den Stopp überlebt (§2.1, R-A4).
+- `AgentFetchRunTests.testRunHandsToolErrorsToTheProgram`: Unbekannte und nicht sichtbare Ziel-Tabs nutzen dieselbe neutrale Meldung. Die Fehlerweitergabe an das Programm bleibt Prüfgegenstand (§2.1, §2.4, R-A1).
+- `AgentApprovalTests.testAConversationsRowTurnsAmberWhileItsAgentsQuestionWaits`: Die Fixture kennzeichnet den Gesprächs-Space ausdrücklich als Arbeit, wo die Folgenfrage zulässig ist (§2.2, R-A3).
+- `JanisAgentPhaseOneTests.testReplacingTheApprovedFrameConflicts`: Die Fixture wartet vor der ersten Freigabe auf das geladene Haupt- und Kinddokument (§2.2).

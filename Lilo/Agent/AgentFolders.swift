@@ -108,13 +108,17 @@ extension AgentControl {
 
     /// Isolated tabs of the conversation, in sidebar order.
     func isolatedTabs(of session: AgentSession) -> [Tab] {
-        session.isolatedSpaceId.map { tabs(inFolder: nil, spaceId: $0) } ?? []
+        session.isolatedSpaceId.map { id in
+            tabs(inFolder: nil, spaceId: id).filter { session.explicitIsolatedTabIds.contains($0.id) }
+        } ?? []
     }
 
     /// The space manager's delete: it discards the space's engines and releases its in-memory store.
     func dropIsolatedSpace(of session: AgentSession) {
         guard let id = session.isolatedSpaceId else { return }
         session.isolatedSpaceId = nil
+        session.explicitIsolatedTabIds.removeAll()
+        refreshControlledTabs()
         try? context?.spaceManager?.deleteSpace(id: id)
     }
 
@@ -197,12 +201,15 @@ extension AgentControl {
     @discardableResult
     func openTab(from opener: WKWebViewTab, url: URL?, configuration: WKWebViewConfiguration? = nil) -> WKWebView? {
         guard let context, let (spaceId, tab) = context.browserState.durableTab(for: opener.id),
-              tab.groupId != nil || sessions.contains(where: { $0.isolatedSpaceId == spaceId }),
+              tab.groupId != nil || sessions.contains(where: { $0.isolatedSpaceId == spaceId && $0.explicitIsolatedTabIds.contains(opener.id) }),
               let space = context.spaceManager?.space(with: spaceId),
               let created = try? createTab(
                   inFolder: tab.groupId, space: space, host: context.windows.windows(showing: spaceId).first, url: url,
                   nativeConfiguration: configuration
               ) else { return nil }
+        if tab.groupId == nil, let session = sessions.first(where: { $0.isolatedSpaceId == spaceId }) {
+            session.explicitIsolatedTabIds.insert(created.id)
+        }
         refreshControlledTabs()
         let engine = context.browserState.liveEngine(forTab: created.id)
         engine?.isOpenedByPage = true
@@ -284,6 +291,7 @@ extension AgentControl {
         // agent's hooks, though it inherits the tab's flag: the refresh only acts on changes.
         if !engine.isAgentControlled || captures[tab.id]?.webView !== engine.wkWebView { controlledTabIds.remove(tab.id) }
         // janis: Only a resolved and used foreign tab is marked controlled.
+        if !owned { session.janisForeignSpaces[tab.id] = space.id }
         session.actedOn[tab.id] = Date()
         refreshControlledTabs()
         attach(engine, to: host)
@@ -371,13 +379,15 @@ extension AgentControl {
     func refreshControlledTabs() {
         guard let context else { return }
         var controlled: Set<UUID> = []
-        for session in sessions where session.isAuthorized {
+        for session in sessions where session.isAuthorized && !session.janisStopped {
             // janis: Listing a tab never adds it to the controlled set.
-            controlled.formUnion(session.actedOn.keys.filter { id in
-                guard let spaceId = context.browserState.owningSpaceId(forTab: id),
-                      let space = context.spaceManager?.space(with: spaceId) else { return false }
-                return !space.isPrivate || spaceId == session.isolatedSpaceId
-            })
+            if !session.connection.isClosed, janisWholeBrowser(session) {
+                for (id, spaceId) in session.janisForeignSpaces
+                where context.browserState.owningSpaceId(forTab: id) == spaceId &&
+                    context.spaceManager?.space(with: spaceId)?.isPrivate == false {
+                    controlled.insert(id)
+                }
+            }
             controlled.formUnion(isolatedTabs(of: session).map(\.id))
             guard let spaceId = agentsSpaceId(of: session) else { continue }
             for folderId in session.folders.values { controlled.formUnion(tabs(inFolder: folderId, spaceId: spaceId).map(\.id)) }
@@ -499,9 +509,16 @@ extension AgentControl {
                 context.browserState.storeSpace(id: space.id, snapshot: window.restoredSpaceSnapshot(for: space))
             }
             let tabs = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
-            return (space, tabs.filter { !$0.isClosed && $0.kind == .web &&
-                (whole || isolated || $0.groupId.map(session.folders.values.contains) == true) })
+            return (space, tabs.filter { tab in
+                !tab.isClosed && tab.kind == .web &&
+                    ((!isolated && whole) || janisOwns(tab, space: space, ownSpace: ownSpace, session: session))
+            })
         }
+    }
+
+    private func janisOwns(_ tab: Tab, space: Space, ownSpace: UUID?, session: AgentSession) -> Bool {
+        if space.id == session.isolatedSpaceId, tab.groupId == nil, session.explicitIsolatedTabIds.contains(tab.id) { return true }
+        return space.id == ownSpace && tab.groupId.map(session.folders.values.contains) == true
     }
 
     func janisTarget(_ value: Any?, session: AgentSession) -> (Space, Tab, Bool)? {
@@ -509,7 +526,7 @@ extension AgentControl {
         let ownSpace = agentsSpaceId(of: session)
         for (space, tabs) in janisVisibleSpaces(session) {
             if let tab = tabs.first(where: { tabNumbers[$0.id] == number }) {
-                let owned = space.id == session.isolatedSpaceId || (space.id == ownSpace && tab.groupId.map(session.folders.values.contains) == true)
+                let owned = janisOwns(tab, space: space, ownSpace: ownSpace, session: session)
                 return (space, tab, owned)
             }
         }

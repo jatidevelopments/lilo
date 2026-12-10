@@ -178,6 +178,7 @@ final class AgentControl {
             for stop in Array(session.janisStops.values) { stop() }
             dropIsolatedSpace(of: session)
             session.actedOn.removeAll()
+            context?.powerKeeper.terminalEnded(session.id)
             session.folders.removeAll()
         }
         refreshControlledTabs()
@@ -723,9 +724,10 @@ final class AgentControl {
             // janis: Disposable Spaces are connection-owned and never transferred.
             session.invalidateJanisReadConsent()
             if session.isolatedSpaceId != nil {
+                if session.profileId == nil, session.conversationSpaceId == nil { session.folders.removeAll() }
                 self.dropIsolatedSpace(of: session)
-                if session.profileId == nil { session.folders.removeAll() }
             }
+            self.refreshControlledTabs()
             let keeps = session.isAuthorized && (!session.folders.isEmpty || session.isolatedSpaceId != nil)
             if keeps, self.handToHeir(session) { return }
             // Lilo may drop a connection the bridge then makes again: its tabs, and what the agent set on them, wait.
@@ -811,6 +813,8 @@ final class AgentSession {
     var folders: [String?: UUID] = [:]
     /// Its private space for isolated tabs, created with the first one and deleted when it leaves.
     var isolatedSpaceId: UUID?
+    var explicitIsolatedTabIds: Set<UUID> = []
+    var janisForeignSpaces: [UUID: UUID] = [:]
     /// The task it last named, whose folder untitled calls use: its folder's name, else its project folder, else when it came.
     var title: String?
     var projectName: String?
