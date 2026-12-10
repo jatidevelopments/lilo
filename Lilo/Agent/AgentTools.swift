@@ -284,7 +284,9 @@ enum AgentTools {
         }
         let store = try context.profileContexts.context(for: target.0.profileId).downloads
         AgentCallSent.current?.write = true
-        let item = try await context.downloadManager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: store)
+        let item = try await context.downloadManager.agentDownload(
+            URLRequest(url: url), in: engine.wkWebView, store: store, approvedOrigin: JanisAgentPolicy.document?.url
+        )
         let path = item.destinationPath
         let result = try await Task.detached {
             let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))

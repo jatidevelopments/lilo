@@ -145,8 +145,8 @@ final class DownloadManager {
         lane(for: store).wk.startTracking(download)
     }
 
-    func agentDownload(_ request: URLRequest, in view: WKWebView, store: DownloadStore) async throws -> DownloadItem {
-        try await lane(for: store).wk.agentDownload(request, in: view)
+    func agentDownload(_ request: URLRequest, in view: WKWebView, store: DownloadStore, approvedOrigin: URL? = nil) async throws -> DownloadItem {
+        try await lane(for: store).wk.agentDownload(request, in: view, approvedOrigin: approvedOrigin)
     }
 
     /// The private space's memory store, created with its first download. Nil only when SQLite cannot open one.

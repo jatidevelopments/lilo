@@ -85,6 +85,33 @@ final class JanisDownloadTests: AgentToolTestCase {
         XCTAssertNotNil(reply.meta["lilo/nextStep"])
     }
 
+    func testApprovedDownloadRejectsCrossOriginRedirect() async throws {
+        let target = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type": "application/octet-stream"], Data([1]))
+        }
+        let targetPort = target.port
+        let source = try await TinyHTTPServer { _ in
+            ("302 Found", ["Location": "http://127.0.0.1:\(targetPort)/file.bin"], Data())
+        }
+        defer {
+            withExtendedLifetime(source) {}
+            withExtendedLifetime(target) {}
+        }
+        let tab = try await newAgentTab()
+        let engine = try engine(forTab: tab)
+        let space = try XCTUnwrap(context.spaceManager?.space(with: agentsSpaceId))
+        let store = try context.profileContexts.context(for: space.profileId).downloads
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(source.port)/file"))
+        do {
+            _ = try await context.downloadManager.agentDownload(URLRequest(url: url), in: engine.wkWebView,
+                                                                store: store, approvedOrigin: url)
+            XCTFail("Expected the approved origin to reject the redirect")
+        } catch let error as AgentToolError {
+            XCTAssertEqual(error.code, "needs_user")
+            XCTAssertNotNil(error.nextStep)
+        }
+    }
+
     func testDownloadF2UsesDashTwoForReservedName() {
         let folder = FileManager.default.temporaryDirectory
         let reserved = folder.appendingPathComponent("file.zip").path

@@ -38,6 +38,8 @@ final class WKBackend: NSObject {
 
     private var agentDownloads: [WKDownload: CheckedContinuation<DownloadItem, any Error>] = [:]
 
+    private var approvedOrigins: [WKDownload: URL] = [:]
+
     @MainActor
     private final class AgentStart {
         var download: WKDownload?
@@ -45,7 +47,7 @@ final class WKBackend: NSObject {
     }
 
     // Install the delegate in WebKit's callback, before it asks for the destination.
-    func agentDownload(_ request: URLRequest, in view: WKWebView) async throws -> DownloadItem {
+    func agentDownload(_ request: URLRequest, in view: WKWebView, approvedOrigin: URL? = nil) async throws -> DownloadItem {
         let start = AgentStart()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -59,6 +61,7 @@ final class WKBackend: NSObject {
                     start.continuation = nil
                     start.download = download
                     self.agentDownloads[download] = continuation
+                    self.approvedOrigins[download] = approvedOrigin
                     self.startTracking(download)
                 }
             }
@@ -73,6 +76,7 @@ final class WKBackend: NSObject {
                         self.cancel(id: id)
                     } else {
                         let continuation = self.agentDownloads.removeValue(forKey: download)
+                        self.approvedOrigins.removeValue(forKey: download)
                         download.delegate = nil
                         _ = await download.cancel()
                         continuation?.resume(throwing: cancelled)
@@ -270,6 +274,24 @@ final class WKBackend: NSObject {
 }
 
 extension WKBackend: WKDownloadDelegate {
+    private func originRejection(for download: WKDownload, url: URL?) -> AgentToolError? {
+        guard let origin = approvedOrigins[download] else { return nil }
+        if let url, url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
+           url.user == nil, url.password == nil { return nil }
+        approvedOrigins.removeValue(forKey: download)
+        return AgentToolError("Download requires login", code: "needs_user",
+                              nextStep: "Sign in using the target tab in Lilo, then retry.".localized)
+    }
+
+    nonisolated func download(_ download: WKDownload, decidedPolicyForHTTPRedirection response: HTTPURLResponse,
+                              newRequest request: URLRequest) async -> WKDownload.RedirectPolicy {
+        await MainActor.run {
+            guard let error = originRejection(for: download, url: request.url) else { return .allow }
+            agentDownloads.removeValue(forKey: download)?.resume(throwing: error)
+            return .cancel
+        }
+    }
+
     nonisolated func download(
         _ download: WKDownload,
         decideDestinationUsing response: URLResponse,
@@ -277,10 +299,14 @@ extension WKBackend: WKDownloadDelegate {
     ) async -> URL? {
         // In-flight files may not exist yet: skipping their paths keeps two downloads of one name apart.
         let agent = await MainActor.run { agentDownloads[download] != nil }
-        if agent, let error = Self.agentResponseError(response) {
-            await MainActor.run { agentDownloads.removeValue(forKey: download)?.resume(throwing: error) }
-            return nil
+        let rejected = await MainActor.run {
+            guard agent, let error = originRejection(for: download, url: response.url)
+                ?? Self.agentResponseError(response) else { return false }
+            approvedOrigins.removeValue(forKey: download)
+            agentDownloads.removeValue(forKey: download)?.resume(throwing: error)
+            return true
         }
+        guard !rejected else { return nil }
         let (dir, proposedURL) = await MainActor.run {
             let dir = resolvedDownloadsFolder(downloadsFolderProvider())
             let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: pendingDestinations.union(flight.destinationPaths), agent: agent)
@@ -342,6 +368,7 @@ extension WKBackend: WKDownloadDelegate {
                 return true
             }
             guard let settled else { return }
+            approvedOrigins.removeValue(forKey: download)
             agentDownloads.removeValue(forKey: download)?.resume(returning: settled)
             activeDownloads.removeValue(forKey: download)
         }
@@ -350,6 +377,7 @@ extension WKBackend: WKDownloadDelegate {
     nonisolated func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         Task { @MainActor in
             stopObservingProgress(for: download)
+            approvedOrigins.removeValue(forKey: download)
             let completion = agentDownloads.removeValue(forKey: download)
             if let id = activeDownloads[download], completion == nil, resumeData != nil { onResumableFailure?(id, error) }
             let settled = activeDownloads[download].flatMap { id in
