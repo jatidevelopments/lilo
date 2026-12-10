@@ -103,7 +103,6 @@ extension AgentControl {
                     guard closeTargets.allSatisfy({ target in
                         context.browserState.liveEngine(forTab: target.id) === target.engine
                             && target.engine?.closeDocumentRevision == target.revision
-                            && target.engine?.isLoading != true
                     }) else { throw Self.janisStructureConflict }
                     try plan.closeChecks.forEach { try $0() }
                     return states

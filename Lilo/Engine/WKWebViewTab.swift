@@ -522,7 +522,7 @@ final class WKWebViewTab: NSObject {
             }
         }
         guard !Task.isCancelled, !isFrozen, agentCloseCheck == nil, !isAskingToClose, !isLeaving, !isUnresponsive,
-              !isLoading, modalDialogs.isEmpty else { return false }
+              modalDialogs.isEmpty else { return false }
         return await withCheckedContinuation { continuation in
             let checkID = UUID()
             agentCloseCheck = continuation
