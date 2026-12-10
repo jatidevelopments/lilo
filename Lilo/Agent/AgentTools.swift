@@ -283,6 +283,7 @@ enum AgentTools {
             throw JanisAgentPolicy.changed
         }
         let store = try context.profileContexts.context(for: target.0.profileId).downloads
+        AgentCallSent.current?.write = true
         let item = try await context.downloadManager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: store)
         let path = item.destinationPath
         let result = try await Task.detached {
@@ -296,7 +297,8 @@ enum AgentTools {
             }
             return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
         }.value
-        return ["downloadId": item.id ?? 0, "status": item.state.rawValue, "path": path,
+        guard let id = item.id else { throw AgentToolError("Download ID unavailable", code: "unclear_outcome") }
+        return ["downloadId": id, "status": item.state.rawValue, "path": path,
                 "size": result.0, "sha256": result.1]
     }
 

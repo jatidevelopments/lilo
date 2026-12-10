@@ -66,7 +66,7 @@ final class WKBackend: NSObject {
         }
         if status == 401 || status == 403 || response.mimeType == "text/html" || response.mimeType == "application/xhtml+xml" {
             return AgentToolError("Download requires login", code: "needs_user",
-                                  nextStep: "Sign in using the target tab in Lilo, then retry.")
+                                  nextStep: "Sign in using the target tab in Lilo, then retry.".localized)
         }
         if !(200..<300).contains(status) {
             return AgentToolError("Download response is unsupported", code: "unsupported")

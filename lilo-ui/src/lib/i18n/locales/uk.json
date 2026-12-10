@@ -1990,6 +1990,7 @@
 		"selectRow": "Вибрати {title}"
 	},
 	"native": {
+		"Sign in using the target tab in Lilo, then retry.": "Увійдіть у цільовій вкладці Lilo і повторіть спробу.",
     "Restore": "Відновити контрольну точку",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml, рядок %lld: недійсне правило або файл не читається",
     "Fix rules.yaml.": "Виправте rules.yaml.",

@@ -1990,6 +1990,7 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Sign in using the target tab in Lilo, then retry.": "Connectez-vous dans l’onglet cible de Lilo, puis réessayez.",
     "Restore": "Restaurer un point de sauvegarde",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml ligne %lld : règle invalide ou fichier illisible",
     "Fix rules.yaml.": "Corrigez rules.yaml.",

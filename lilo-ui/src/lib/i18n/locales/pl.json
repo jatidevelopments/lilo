@@ -1990,6 +1990,7 @@
 		"selectRow": "Zaznacz {title}"
 	},
 	"native": {
+		"Sign in using the target tab in Lilo, then retry.": "Zaloguj się na karcie docelowej w Lilo i spróbuj ponownie.",
     "Restore": "Przywróć punkt zapisu",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml wiersz %lld: nieprawidłowa reguła lub nieczytelny plik",
     "Fix rules.yaml.": "Popraw rules.yaml.",

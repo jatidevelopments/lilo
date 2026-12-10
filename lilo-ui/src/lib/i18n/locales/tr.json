@@ -1990,6 +1990,7 @@
 		"selectRow": "{title} öğesini seç"
 	},
 	"native": {
+		"Sign in using the target tab in Lilo, then retry.": "Lilo’daki hedef sekmede oturum açıp yeniden deneyin.",
     "Restore": "Kayıt noktasını geri yükle",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml satır %lld: geçersiz kural veya okunamayan dosya",
     "Fix rules.yaml.": "rules.yaml dosyasını düzeltin.",
