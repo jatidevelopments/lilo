@@ -47,13 +47,16 @@ struct ReportsIndex: Sendable {
 
     func access<T>(writing: Bool = false, _ body: (borrowing Connection) throws -> T) throws -> T {
         var handle: OpaquePointer?
-        let code = unsafe sqlite3_open_v2(url.path, &handle, writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY, nil)
+        // A checkpointed WAL index may have no sidecars. Apple SQLite needs a
+        // read-write handle to initialize them, even for a query-only transaction.
+        let code = unsafe sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE, nil)
         defer { if let connection = unsafe handle { _ = unsafe sqlite3_close(connection) } }
         if code == SQLITE_CANTOPEN { throw Failure.notFound }
         try Self.check(code)
         guard let pointer = unsafe handle else { throw Failure.conflict }
         try Self.check(unsafe sqlite3_busy_timeout(pointer, timeout))
         let connection = unsafe Connection(pointer: pointer)
+        if !writing { try Self.run(connection, "PRAGMA query_only=ON") }
         try Self.run(connection, writing ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             let result = try body(connection)

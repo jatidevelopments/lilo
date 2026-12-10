@@ -157,6 +157,26 @@ final class ReportsIndexTests: XCTestCase {
 }
 
 final class ReportsSearchTests: XCTestCase {
+    func testSearchOpensCheckpointedWALIndexWithoutSidecars() throws {
+        try ReportsFixture.withIndex { index, path in
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'Report','Indexed forecast')", [.text(path)])
+            }
+            let copy = index.url.deletingLastPathComponent().appendingPathComponent("checkpointed.sqlite")
+            let checkpoint = Process()
+            checkpoint.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+            checkpoint.arguments = [index.url.path, "PRAGMA wal_checkpoint(TRUNCATE)"]
+            checkpoint.standardOutput = FileHandle.nullDevice
+            try checkpoint.run()
+            checkpoint.waitUntilExit()
+            XCTAssertEqual(checkpoint.terminationStatus, 0)
+            try FileManager.default.copyItem(at: index.url, to: copy)
+
+            let hits = try ReportsIndex(url: copy).search("forecast")
+            XCTAssertEqual(hits.map(\.family.current.path), [path])
+        }
+    }
+
     func testTitleAndIndexedHTMLTextOpenDocument() throws {
         try ReportsFixture.withIndex { index, pdf in
             let html = index.url.deletingLastPathComponent().appendingPathComponent("web/metrics.html")

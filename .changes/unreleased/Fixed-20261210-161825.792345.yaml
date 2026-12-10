@@ -1,0 +1,3 @@
+kind: Fixed
+body: Reports search opens a checkpointed index even when its WAL sidecars are missing.
+time: 2026-12-10T16:18:25.792345+01:00
