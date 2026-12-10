@@ -128,6 +128,22 @@ final class JanisNoteDocumentTests: XCTestCase {
         }
     }
 
+    func testHiddenPathsAndFencedLinksAreExcluded() throws {
+        try withVault { vault in
+            let hidden = vault.root.appendingPathComponent(".obsidian")
+            try FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: false)
+            try Data("secret".utf8).write(to: hidden.appendingPathComponent("Hidden.md"))
+            try Data("visible".utf8).write(to: vault.root.appendingPathComponent("Café.md"))
+            XCTAssertThrowsError(try vault.read(".obsidian/Hidden.md"))
+            XCTAssertEqual(vault.search("secret"), [])
+            XCTAssertNil(vault.resolveLink(".obsidian/Hidden", from: "Index.md"))
+            let link = "CAFE\u{301}#Heading|Alias"
+            XCTAssertNotNil(vault.resolveLink(link, from: "Index.md"))
+            let text = "[[Café]]\n```swift\n[[Code]]\n```\n    [[Indented]]"
+            XCTAssertEqual(JanisNoteView.previewLinks(text).map { $0.1 }, ["Café"])
+        }
+    }
+
     func testSavePreservesByteStyleAndMetadata() throws {
         try withVault { vault in
             let file = vault.root.appendingPathComponent("Note.md")

@@ -257,7 +257,8 @@ struct JanisNotes: Sendable {
             guard url.pathExtension.lowercased() == "md",
                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                   (try? file(path)) != nil,
-                  path.localizedCaseInsensitiveContains(term) || (try? read(path).text.localizedCaseInsensitiveContains(term)) == true else { continue }
+                  path.precomposedStringWithCanonicalMapping.localizedCaseInsensitiveContains(term.precomposedStringWithCanonicalMapping)
+                    || (includeContents && (try? read(path).text.localizedCaseInsensitiveContains(term)) == true) else { continue }
             paths.append(path)
             if paths.count >= limit { break }
         }
@@ -278,14 +279,22 @@ struct JanisNotes: Sendable {
     }
 
     func resolveLink(_ link: String, from path: String) -> String? {
-        guard let name = link.split(separator: "#").first.map(String.init), !name.isEmpty else { return nil }
+        let name = String(link.prefix { $0 != "#" && $0 != "|" }).trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
         let target = name.lowercased().hasSuffix(".md") ? name : name + ".md"
         let folder = (path as NSString).deletingLastPathComponent
         let local = folder.isEmpty ? target : folder + "/" + target
-        if (try? read(local)) != nil { return local }
-        if (try? read(target)) != nil { return target }
+        guard (try? components(target)) != nil else { return nil }
+        func folded(_ path: String) -> String {
+            path.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
+        }
+        let matches = search(target.components(separatedBy: "/").last ?? target, limit: 10_000, includeContents: false)
+        let localMatches = matches.filter { folded($0) == folded(local) }
+        if localMatches.count == 1 { return localMatches.first }
+        let rootMatches = matches.filter { folded($0) == folded(target) }
+        if rootMatches.count == 1 { return rootMatches.first }
         guard !target.contains("/") else { return nil }
-        let matches = search(target, limit: .max).filter { ($0 as NSString).lastPathComponent == target }
-        return matches.count == 1 ? matches.first : nil
+        let basenameMatches = matches.filter { folded(($0 as NSString).lastPathComponent) == folded(target) }
+        return basenameMatches.count == 1 ? basenameMatches.first : nil
     }
 }
