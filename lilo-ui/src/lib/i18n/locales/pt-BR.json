@@ -1990,6 +1990,12 @@
 		"selectRow": "Selecionar {title}"
 	},
 	"native": {
+		"Save Note": "Save Note",
+		"Keep Draft": "Keep Draft",
+		"Use File Version": "Use File Version",
+		"Save Draft Over File": "Save Draft Over File",
+		"Choose an available note.": "Choose an available note.",
+		"Choose the version to save.": "Choose the version to save.",
 		"Mark report done": "Marcar relatório como concluído",
 		"Mark report opened": "Marcar relatório como aberto",
 		"Read Reports": "Ler relatórios",

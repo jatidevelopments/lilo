@@ -1990,6 +1990,12 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Save Note": "Enregistrer la note",
+		"Keep Draft": "Conserver le brouillon",
+		"Use File Version": "Utiliser la version du fichier",
+		"Save Draft Over File": "Remplacer le fichier par le brouillon",
+		"Choose an available note.": "Choisissez une note disponible.",
+		"Choose the version to save.": "Choisissez la version à enregistrer.",
 		"Mark report done": "Marquer le rapport comme terminé",
 		"Mark report opened": "Marquer le rapport comme ouvert",
 		"Read Reports": "Lire les rapports",

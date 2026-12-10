@@ -153,6 +153,11 @@ final class TabManager {
         case .changes: return changesHost.ensureView(for: tab)
         case .agent: return agentChatHost.ensureView(for: tab.id)
         case .document:
+            if let path = JanisNotes.path(tab.url) {
+                return JanisNoteView(store: JanisNotes(), path: path, tabId: id) { [weak self] path in
+                    (self?.delegate as? MainWindowController)?.openNote(path: path)
+                }
+            }
             let index = ReportsIndex()
             if let reference = ReportsDocument.Reference(url: tab.url) {
                 do {

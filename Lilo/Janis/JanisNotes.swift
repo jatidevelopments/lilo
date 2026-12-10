@@ -1,0 +1,122 @@
+import Foundation
+
+struct JanisNotes: Sendable {
+    enum Failure: String, Error {
+        case notFound = "not_found"
+        case conflict, unsupported
+    }
+
+    struct Snapshot: Codable, Equatable, Sendable {
+        let text: String
+        let device: UInt64
+        let inode: UInt64
+        let size: UInt64
+        let modified: Date
+    }
+
+    let root: URL
+
+    init(root: URL = URL(fileURLWithPath:
+        UserDefaults.standard.string(forKey: "janisVaultRoot") ?? NSHomeDirectory() + "/Vault", isDirectory: true)) {
+        self.root = root.resolvingSymlinksInPath().standardizedFileURL
+    }
+
+    func file(_ path: String) throws -> URL {
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard components.allSatisfy({ !$0.isEmpty && $0 != ".." && $0 != "." }),
+              !path.contains("\0"), path.lowercased().hasSuffix(".md") else { throw Failure.unsupported }
+        let candidate = root.appendingPathComponent(path)
+        let parent = candidate.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        let file = parent.appendingPathComponent(candidate.lastPathComponent).resolvingSymlinksInPath().standardizedFileURL
+        guard file.path.hasPrefix(root.path + "/"), parent == root || parent.path.hasPrefix(root.path + "/"),
+              (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) == nil else { throw Failure.unsupported }
+        return file
+    }
+
+    func read(_ path: String) throws -> Snapshot {
+        try readFile(file(path))
+    }
+
+    private func readFile(_ file: URL) throws -> Snapshot {
+        let manager = FileManager.default
+        func identity(_ text: String) throws -> Snapshot {
+            guard let attrs = try? manager.attributesOfItem(atPath: file.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  let device = (attrs[.systemNumber] as? NSNumber)?.uint64Value,
+                  let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value,
+                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                  let modified = attrs[.modificationDate] as? Date else { throw Failure.notFound }
+            return Snapshot(text: text, device: device, inode: inode, size: size, modified: modified)
+        }
+        let before = try identity("")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        guard try identity("") == before else { throw Failure.conflict }
+        return Snapshot(text: text, device: before.device, inode: before.inode, size: before.size, modified: before.modified)
+    }
+
+    func save(_ text: String, path: String, base: Snapshot) throws -> Snapshot {
+        try write(path) { file in
+            guard (try? readFile(file)) == base else { throw Failure.conflict }
+            try Data(text.utf8).write(to: file, options: .atomic)
+            return try readFile(file)
+        }
+    }
+
+    func write<T>(_ path: String, operation: (URL) throws -> T) throws -> T {
+        let original = try file(path)
+        var coordinationError: NSError?
+        var result: Result<T, Error> = .failure(Failure.conflict)
+        NSFileCoordinator().coordinate(writingItemAt: original, options: .forReplacing, error: &coordinationError) { coordinated in
+            result = Result {
+                guard coordinated.standardizedFileURL == original, try file(path) == original else { throw Failure.conflict }
+                return try operation(original)
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
+
+    func search(_ query: String, limit: Int = 20) -> [String] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, let files = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
+        var paths: [String] = []
+        for case let url as URL in files {
+            if Task.isCancelled { break }
+            let path = String(url.path.dropFirst(root.path.count + 1))
+            guard url.pathExtension.lowercased() == "md",
+                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  (try? file(path)) != nil,
+                  path.localizedCaseInsensitiveContains(term) || (try? read(path).text.localizedCaseInsensitiveContains(term)) == true else { continue }
+            paths.append(path)
+            if paths.count >= limit { break }
+        }
+        return paths.sorted()
+    }
+
+    static func reference(_ path: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "lilo-note"
+        components.host = "document"
+        components.queryItems = [.init(name: "path", value: path)]
+        return components.url
+    }
+
+    static func path(_ url: URL?) -> String? {
+        guard let url, url.scheme == "lilo-note", url.host == "document" else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value
+    }
+
+    func resolveLink(_ link: String, from path: String) -> String? {
+        guard let name = link.split(separator: "#").first.map(String.init), !name.isEmpty else { return nil }
+        let target = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+        let folder = (path as NSString).deletingLastPathComponent
+        let local = folder.isEmpty ? target : folder + "/" + target
+        if (try? read(local)) != nil { return local }
+        if (try? read(target)) != nil { return target }
+        guard !target.contains("/") else { return nil }
+        let matches = search(target, limit: .max).filter { ($0 as NSString).lastPathComponent == target }
+        return matches.count == 1 ? matches.first : nil
+    }
+}

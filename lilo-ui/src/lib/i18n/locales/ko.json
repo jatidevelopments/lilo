@@ -1990,6 +1990,12 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
+		"Save Note": "Save Note",
+		"Keep Draft": "Keep Draft",
+		"Use File Version": "Use File Version",
+		"Save Draft Over File": "Save Draft Over File",
+		"Choose an available note.": "Choose an available note.",
+		"Choose the version to save.": "Choose the version to save.",
 		"Mark report done": "보고서를 완료로 표시",
 		"Mark report opened": "보고서를 열어본 것으로 표시",
 		"Read Reports": "보고서 읽기",
