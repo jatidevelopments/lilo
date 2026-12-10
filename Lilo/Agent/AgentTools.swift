@@ -278,14 +278,16 @@ enum AgentTools {
                   page.port == url.port else { throw JanisAgentPolicy.changed }
         }
         guard let target = control.janisTarget(arguments["tabId"], session: session),
-              target.1.id == engine.id, !target.0.isPrivate, let context = control.context,
+              target.1.id == engine.id, (!target.0.isPrivate || target.0.id == session.isolatedSpaceId),
+              let context = control.context,
               !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
             throw JanisAgentPolicy.changed
         }
         let store = try context.profileContexts.context(for: target.0.profileId).downloads
         AgentCallSent.current?.write = true
         let item = try await context.downloadManager.agentDownload(
-            URLRequest(url: url), in: engine.wkWebView, store: store, approvedOrigin: JanisAgentPolicy.document?.url
+            URLRequest(url: url), in: engine.wkWebView, store: store,
+            privateSpaceId: target.0.isPrivate ? target.0.id : nil, approvedOrigin: JanisAgentPolicy.document?.url
         )
         let path = item.destinationPath
         let result = try await Task.detached {

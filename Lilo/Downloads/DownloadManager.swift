@@ -145,8 +145,12 @@ final class DownloadManager {
         lane(for: store).wk.startTracking(download)
     }
 
-    func agentDownload(_ request: URLRequest, in view: WKWebView, store: DownloadStore, approvedOrigin: URL? = nil) async throws -> DownloadItem {
-        try await lane(for: store).wk.agentDownload(request, in: view, approvedOrigin: approvedOrigin)
+    func agentDownload(_ request: URLRequest, in view: WKWebView, store: DownloadStore,
+                       privateSpaceId: UUID? = nil, approvedOrigin: URL? = nil) async throws -> DownloadItem {
+        let target: DownloadStore? = if let privateSpaceId { privateStore(forSpace: privateSpaceId) } else { store }
+        guard let target else { throw AgentToolError("Download could not be tracked", code: "conflict") }
+        if let privateSpaceId { privateDataStores[privateSpaceId] = view.configuration.websiteDataStore }
+        return try await lane(for: target).wk.agentDownload(request, in: view, approvedOrigin: approvedOrigin)
     }
 
     /// The private space's memory store, created with its first download. Nil only when SQLite cannot open one.
@@ -172,7 +176,10 @@ final class DownloadManager {
             guard let id = item.id else { continue }
             loggingPersistenceError("download.erasePrivate[\(id)]") { try erase(id: id, in: store) }
         }
-        lanes.removeValue(forKey: ObjectIdentifier(store))?.url.invalidate()
+        if let lane = lanes.removeValue(forKey: ObjectIdentifier(store)) {
+            lane.wk.store = nil
+            lane.url.invalidate()
+        }
         privateStores[spaceId] = nil
         privateDataStores[spaceId] = nil
     }
