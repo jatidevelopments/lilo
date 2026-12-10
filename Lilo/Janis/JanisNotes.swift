@@ -112,13 +112,16 @@ struct JanisNotes: Sendable {
 
     func search(_ query: String, limit: Int = 20) -> [String] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty, let files = FileManager.default.enumerator(
+        guard limit > 0, !term.isEmpty, let files = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
         var paths: [String] = []
-        for case let url as URL in files {
-            if Task.isCancelled { break }
-            let path = String(url.path.dropFirst(root.path.count + 1))
+        for (index, entry) in files.enumerated() {
+            if Task.isCancelled || index >= 10_000 { break }
+            guard let url = entry as? URL else { continue }
+            // The enumerator can return /private/var for a root supplied as /var.
+            let depth = files.level
+            let path = url.pathComponents.suffix(depth).joined(separator: "/")
             guard url.pathExtension.lowercased() == "md",
                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                   (try? file(path)) != nil,
