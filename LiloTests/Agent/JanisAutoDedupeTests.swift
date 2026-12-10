@@ -70,7 +70,7 @@ final class JanisAutoDedupeTests: AgentToolTestCase {
         let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: old.id))
         let loaded = await pollUntil { engine.wkWebView.title == "Fixture" }
         XCTAssertTrue(loaded)
-        _ = try await engine.wkWebView.evaluateJavaScript("window.onbeforeunload = event => event.preventDefault(); true")
+        _ = try await engine.wkWebView.evaluateJavaScript("window.unloadCalls = 0; window.onbeforeunload = event => { window.unloadCalls++; event.preventDefault(); event.returnValue = ''; }; true")
         let current = try XCTUnwrap(window.createTabStateFirst(url: url))
         try manager.updateSpace(id: space.id) { $0.autoDedupe = true }
         do {
@@ -80,5 +80,11 @@ final class JanisAutoDedupeTests: AgentToolTestCase {
             XCTAssertEqual(error.code, "conflict")
         }
         XCTAssertEqual(context.browserState.durableTab(for: old.id)?.tab.isClosed, false)
+        let calls = try await engine.wkWebView.evaluateJavaScript("window.unloadCalls") as? Int
+        XCTAssertGreaterThan(calls ?? 0, 0)
+        _ = try await engine.wkWebView.evaluateJavaScript("window.onbeforeunload = null; true")
+        let unguarded = try await control.janisAutoDedupe(tabId: current.id, commander: window)
+        XCTAssertNotNil(unguarded)
+        XCTAssertNotEqual(context.browserState.durableTab(for: old.id)?.tab.isClosed, false)
     }
 }
