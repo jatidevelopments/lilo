@@ -174,6 +174,7 @@ final class AgentControl {
         janisStopped = true
         for session in sessions {
             session.janisStopped = true
+            session.invalidateJanisReadConsent()
             for stop in Array(session.janisStops.values) { stop() }
             dropIsolatedSpace(of: session)
             session.actedOn.removeAll()
@@ -534,7 +535,7 @@ final class AgentControl {
     @discardableResult
     func approveConsequentialAction(
         _ kind: String, target: [String: Any] = [:], label: String? = nil, sensitive: Bool = false,
-        frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
+        frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession, personal: Bool = false
     ) async throws -> Bool {
         let site = engine.currentURL?.host() ?? ""
         var approvedFrame = frame
@@ -551,13 +552,14 @@ final class AgentControl {
             }
         }
         guard let (label, _) = found else { return false }
+        if personal { throw JanisAgentPolicy.personalConsequential }
         // janis: A recognized consequential action always asks in Work and Disposable.
         guard let spaceId = context?.browserState.owningSpaceId(forTab: engine.id),
               let space = context?.spaceManager?.space(with: spaceId) else {
             throw AgentToolError("Tab is unavailable", code: "not_found")
         }
         guard janisProfile(of: space) != .personal else {
-            throw AgentToolError("Consequential actions are unavailable in the personal profile")
+            throw JanisAgentPolicy.personalConsequential
         }
         let document = try await janisDocument(engine, frame: approvedFrame)
         let approval = JanisAgentPolicy.ActionApproval(document: document, frame: approvedFrame, spaceId: space.id)
@@ -572,7 +574,7 @@ final class AgentControl {
             return true
         case .denied:
             let what = ["enter": "pressing Enter to submit", "fetch": "sending"][kind] ?? "clicking"
-            throw AgentToolError("The user declined \(what) \"\(label)\" on \(site): do not try again, report that it was declined and ask what to do instead", code: "needs_user", consent: .denied)
+            throw AgentToolError("The user declined \(what) \"\(label)\" on \(site)", code: "needs_user", consent: .denied)
         case .expired:
             throw Self.expiredConsentError(timeout: Self.actionConsentTimeout)
         case .unavailable:
@@ -632,12 +634,12 @@ final class AgentControl {
 
     /// `needs_user` for a question that expired unanswered: withdrawn, and the agent may ask once more.
     static func expiredConsentError(timeout: TimeInterval) -> AgentToolError {
-        AgentToolError("The user did not answer within \(Int(timeout)) s, so the question was withdrawn: call the tool again once to ask again; if it expires again, stop and tell the user what is waiting", code: "needs_user", consent: .expired)
+        AgentToolError("The user did not answer within \(Int(timeout)) s, so the question was withdrawn", code: "needs_user", consent: .expired, nextStep: "Retry the approval request once.")
     }
 
     /// `needs_user` for a question no window could show.
     static var unavailableConsentError: AgentToolError {
-        AgentToolError("Lilo has no window to ask the user in and its notifications are off: ask them to open a Lilo window, then call again", code: "needs_user", consent: .unavailable)
+        AgentToolError("Lilo has no window to ask the user in and its notifications are off", code: "needs_user", consent: .unavailable, nextStep: "Open a Lilo window.")
     }
 
     /// The user's answer from a window's drawer, nil when nobody answered: the others drop the same question.
@@ -719,6 +721,7 @@ final class AgentControl {
             for request in session.requests.values { request.cancel() }
             session.authorization?.cancel()
             // janis: Disposable Spaces are connection-owned and never transferred.
+            session.invalidateJanisReadConsent()
             if session.isolatedSpaceId != nil {
                 self.dropIsolatedSpace(of: session)
                 if session.profileId == nil { session.folders.removeAll() }
@@ -786,6 +789,16 @@ final class AgentSession {
     // janis: Each active call supplies a stop reply independent of WebKit completing.
     var janisStops: [UUID: () -> Void] = [:]
     var janisStopped = false
+    var janisReadOrigins: Set<String> = []
+    var janisReadQuestions: [String: (id: UUID, task: Task<ConsentAnswer, Never>)] = [:]
+    var janisReadConsentRevision = 0
+
+    func invalidateJanisReadConsent() {
+        janisReadConsentRevision += 1
+        janisReadOrigins.removeAll()
+        for question in janisReadQuestions.values { question.task.cancel() }
+        janisReadQuestions.removeAll()
+    }
     /// When this agent last acted on each tab, for the activity dot.
     var actedOn: [UUID: Date] = [:]
     var callStartedAt = Date.distantPast

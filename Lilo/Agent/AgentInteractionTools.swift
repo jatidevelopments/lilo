@@ -187,7 +187,7 @@ enum AgentInteractionTools {
             while engine.pendingAgentUploads != nil, !Task.isCancelled, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(30)) }
             guard engine.pendingAgentUploads == nil else {
                 engine.pendingAgentUploads = nil
-                throw AgentToolError("The element opened no file picker: pass the ref of an <input type=file>")
+                throw AgentToolError("The element opened no file picker", nextStep: "Pass the ref of a file input.")
             }
             return [.text("Uploaded \(urls.map(\.lastPathComponent).joined(separator: ", "))\n" + (await AgentTools.deltaReport(engine, urlBefore: urlBefore)))]
         case "upload_image":
@@ -201,7 +201,7 @@ enum AgentInteractionTools {
                 guard let contents = FileManager.default.contents(atPath: file.path) else { throw AgentToolError("Cannot read \(path)") }
                 data = contents
             } else {
-                throw AgentToolError("Pass imageId or a readable path")
+                throw AgentToolError("No readable image was specified", nextStep: "Provide an image ID or a readable path.")
             }
             let filename = arguments["filename"] as? String ?? (arguments["path"] as? String).map { ($0 as NSString).lastPathComponent } ?? "image.png"
             let type = UTType(filenameExtension: (filename as NSString).pathExtension)?.preferredMIMEType ?? "image/png"
@@ -240,7 +240,7 @@ enum AgentInteractionTools {
                 control.recordingTabs.remove(tab.id)
                 return [.text("Frames cleared")]
             case "export":
-                guard let frames = control.recordings[tab.id], !frames.isEmpty else { throw AgentToolError("Nothing recorded: start_recording first") }
+                guard let frames = control.recordings[tab.id], !frames.isEmpty else { throw AgentToolError("No recording is available", nextStep: "Start a recording.") }
                 let filename = arguments["filename"] as? String
                 let url = try await Task.detached { try exportGIF(frames, filename: filename) }.value
                 control.recordings[tab.id] = nil
@@ -259,7 +259,7 @@ enum AgentInteractionTools {
                     content += try await AgentTools.call(tool, arguments: action["input"] as? [String: Any] ?? [:], session: session, control: control)
                 } catch {
                     let done = content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: "\n")
-                    throw AgentToolError("\(done)\nAction \(index + 1) (\(tool)) failed: \(error.localizedDescription)", code: (error as? AgentToolError)?.code, consent: (error as? AgentToolError)?.consent)
+                    throw AgentToolError("\(done)\nAction \(index + 1) (\(tool)) failed: \(error.localizedDescription)", code: (error as? AgentToolError)?.code, consent: (error as? AgentToolError)?.consent, nextStep: (error as? AgentToolError)?.nextStep)
                 }
             }
             return content
@@ -288,6 +288,28 @@ enum AgentInteractionTools {
     static let deltaActions: Set<String> = ["left_click", "right_click", "double_click", "triple_click", "hover",
         "type", "insert_text", "key", "scroll", "left_click_drag", "scroll_to"]
 
+    // janis: Reuse the same classifier before asking for access to a personal document.
+    static func gateComputerAction(
+        _ arguments: [String: Any], frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession, control: AgentControl, personal: Bool = false
+    ) async throws -> Bool {
+        let action = arguments["action"] as? String ?? ""
+        let text = arguments["text"] as? String ?? ""
+        let pressesEnter = action == "key" && text.split(separator: " ").contains { chord in
+            chord.split(separator: "+").contains { ["return", "enter", "kp_enter"].contains($0.lowercased()) }
+        } || action == "type" && text.contains(where: \.isNewline)
+        if pressesEnter {
+            return try await control.approveConsequentialAction("enter", target: ["enter": true], frame: nil, engine: engine, session: session, personal: personal)
+        } else if ["left_click", "double_click", "triple_click"].contains(action) {
+            if let ref = arguments["ref"] as? String {
+                return try await control.approveConsequentialAction("click", target: ["ref": ref], frame: frame, engine: engine, session: session, personal: personal)
+            } else if let point = coordinate(arguments["coordinate"]) {
+                let css = ["x": point.x / engine.pageZoom, "y": point.y / engine.pageZoom]
+                return try await control.approveConsequentialAction("click", target: css, frame: nil, engine: engine, session: session, personal: personal)
+            }
+        }
+        return false
+    }
+
     private static func computer(_ arguments: [String: Any], session: AgentSession, control: AgentControl) async throws -> [AgentContent] {
         let (tab, engine) = try control.agentTab(arguments["tabId"], session: session)
         let webView = engine.wkWebView
@@ -302,20 +324,7 @@ enum AgentInteractionTools {
         if let ref = arguments["ref"] as? String { frame = try await AgentTools.frame(holding: ref, in: engine) }
         let text = arguments["text"] as? String ?? ""
         if action == "type" || action == "insert_text" { try await requireTextField(engine) }
-        let pressesEnter = action == "key" && text.split(separator: " ").contains { chord in
-            chord.split(separator: "+").contains { ["return", "enter", "kp_enter"].contains($0.lowercased()) }
-        } || action == "type" && text.contains(where: \.isNewline)
-        var allowed = false
-        if pressesEnter {
-            allowed = try await control.approveConsequentialAction("enter", target: ["enter": true], frame: nil, engine: engine, session: session)
-        } else if ["left_click", "double_click", "triple_click"].contains(action) {
-            if let ref = arguments["ref"] as? String {
-                allowed = try await control.approveConsequentialAction("click", target: ["ref": ref], frame: frame, engine: engine, session: session)
-            } else if let point = coordinate(arguments["coordinate"]) {
-                let css = ["x": point.x / engine.pageZoom, "y": point.y / engine.pageZoom]
-                allowed = try await control.approveConsequentialAction("click", target: css, frame: nil, engine: engine, session: session)
-            }
-        }
+        let allowed = try await gateComputerAction(arguments, frame: frame, engine: engine, session: session, control: control)
         if action == "screenshot" || action == "zoom" { try await AgentDevTools.refuseTextLeaks(tabId: tab.id, control: control) }
         let loadsBefore = control.captures[tab.id].map { Set($0.indexByLoad.keys) } ?? []
         let reportsDelta = Self.deltaActions.contains(action)
@@ -433,9 +442,8 @@ enum AgentInteractionTools {
             }
         }
         throw AgentToolError("""
-            No text field has focus: the text would go to the page, where letters can trigger its shortcuts. Click the \
-            field first, then type; for keys meant for the page itself, use key.
-            """)
+            No text field has focus: the text would go to the page, where letters can trigger its shortcuts.
+            """, nextStep: "Focus the text field.")
     }
 
     /// The program runs in a blank web view of its own: a runaway loop stalls only that page's process, killed
@@ -466,7 +474,7 @@ enum AgentInteractionTools {
             return "\(value as? String ?? "undefined")\n(\(tools.calls) tool calls)"
         } catch {
             let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
-            throw AgentToolError("\(message)\n(\(tools.calls) tool calls)", code: tools.errorCode, consent: tools.errorConsent)
+            throw AgentToolError("\(message)\n(\(tools.calls) tool calls)", code: tools.errorCode, consent: tools.errorConsent, nextStep: tools.errorNextStep)
         }
     }
 
@@ -484,6 +492,7 @@ enum AgentInteractionTools {
         var errorCode: String?
         /// The consent answer of the last tool error, kept the same way.
         var errorConsent: ConsentAnswer?
+        var errorNextStep: String?
 
         init(session: AgentSession, control: AgentControl) {
             self.session = session
@@ -500,16 +509,17 @@ enum AgentInteractionTools {
             guard name != "run" else { return replyHandler(nil, "run cannot be nested") }
             calls += 1
             guard calls <= Self.limit else { return replyHandler(nil, "run is capped at \(Self.limit) tool calls: split the work into several runs") }
-            nonisolated(unsafe) let input = body?["input"] as? [String: Any] ?? [:]
-            Task {
+            let input = body?["input"] as? [String: Any] ?? [:]
+            Task { @MainActor in
                 do {
                     let content = try await AgentCallSent.$current.withValue(sent) {
-                        unsafe try await AgentTools.call(name, arguments: input, session: session, control: control)
+                        try await AgentTools.call(name, arguments: input, session: session, control: control)
                     }
                     replyHandler(content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: "\n"), nil)
                 } catch {
                     errorCode = (error as? AgentToolError)?.code ?? errorCode
-                    errorConsent = (error as? AgentToolError)?.consent ?? errorConsent
+                    errorConsent = (error as? AgentToolError)?.consent
+                    errorNextStep = (error as? AgentToolError)?.nextStep
                     replyHandler(nil, error.localizedDescription)
                 }
             }
@@ -520,7 +530,7 @@ enum AgentInteractionTools {
     private static func point(of arguments: [String: Any], engine: WKWebViewTab) async throws -> CGPoint {
         if let ref = arguments["ref"] as? String {
             guard try await AgentTools.frame(holding: ref, in: engine) == nil else {
-                throw AgentToolError("\(ref) is inside a frame, whose coordinates are its own: pass a coordinate from a screenshot")
+                throw AgentToolError("\(ref) is inside a frame, whose coordinates are its own", nextStep: "Use a coordinate from a screenshot.")
             }
             guard let box = try await AgentTools.page(engine, "rect", ["ref": ref]) as? [String: Any],
                   let x = number(box["x"]), let y = number(box["y"]) else { throw AgentToolError("No element \(ref)") }

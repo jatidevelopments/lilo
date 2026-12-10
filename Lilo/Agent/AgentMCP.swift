@@ -130,9 +130,9 @@ enum AgentMCP {
             }
             // A client that asked for progress hears from a long call regularly: MCP clients give up on a quiet
             // request after their own timeout (60 s in the SDKs), well before a script's or a profile wait's.
-            nonisolated(unsafe) let progressToken = (params["_meta"] as? [String: Any])?["progressToken"]
-            let heartbeat = unsafe progressToken.map { token in
-                Task {
+            let progressToken = (params["_meta"] as? [String: Any])?["progressToken"]
+            let heartbeat = progressToken.map { token in
+                Task { @MainActor in
                     var beats = 0
                     while true {
                         try? await Task.sleep(for: progressInterval)
@@ -185,8 +185,7 @@ enum AgentMCP {
                             try? await Task.sleep(for: .seconds(deadline))
                             guard !Task.isCancelled else { return }
                             work.cancel()
-                            finish(.failure(AgentToolError("\(name) did not finish within \(Int(deadline)) s and was stopped: the page may be busy or unresponsive"
-                                + (takesTimeout ? " (pass timeout for a longer limit)" : ""), code: "busy")))
+                            finish(.failure(AgentToolError("\(name) did not finish within \(Int(deadline)) s and was stopped: the page may be busy or unresponsive", code: "busy")))
                         }
                     }
                 } onCancel: {
@@ -210,7 +209,7 @@ enum AgentMCP {
                 let source = error as? AgentToolError
                 let interrupted = control.janisStopped || Task.isCancelled || source?.code == "busy"
                 let code = sent.write && interrupted ? "unclear_outcome" : source?.code ?? "unsupported"
-                let failure = AgentToolError(source?.message ?? "The browser could not complete the action", code: code, consent: source?.consent ?? sent.consent)
+                let failure = AgentToolError(source?.message ?? "The browser could not complete the action", code: code, consent: source?.consent ?? sent.consent, nextStep: code == source?.code ? source?.nextStep : nil)
                 record(false, failure.code)
                 return result(id: id, failureReply(failure, possibleCommit: sent.write))
             }
@@ -222,11 +221,11 @@ enum AgentMCP {
     // janis: A single machine-readable recovery instruction accompanies each tool error.
     private static func failureReply(_ failure: AgentToolError, possibleCommit: Bool = false) -> [String: Any] {
         let code = JanisToolCode(rawValue: failure.code ?? "") ?? .unsupported
-        var meta = ["lilo/errorCode": code.rawValue, "lilo/nextStep": code.nextStep]
+        var meta = ["lilo/errorCode": code.rawValue, "lilo/nextStep": failure.nextStep ?? code.nextStep]
         if let consent = failure.consent { meta["lilo/consent"] = consent.rawValue }
         var metadata: [String: Any] = meta
         if possibleCommit { metadata["lilo/possibleCommit"] = true }
-        return ["content": [AgentContent.text("[\(code.rawValue)] \(failure.message)\n\(code.nextStep)").json], "isError": true, "_meta": metadata]
+        return ["content": [AgentContent.text("[\(code.rawValue)] \(failure.message)").json], "isError": true, "_meta": metadata]
     }
 
     private static func welcome(_ session: AgentSession, control: AgentControl) {
@@ -295,10 +294,12 @@ struct AgentToolError: LocalizedError {
     let code: String?
     /// The consent answer behind a `needs_user` refusal, sent as `_meta["lilo/consent"]`.
     let consent: ConsentAnswer?
-    init(_ message: String, code: String? = nil, consent: ConsentAnswer? = nil) {
+    let nextStep: String?
+    init(_ message: String, code: String? = nil, consent: ConsentAnswer? = nil, nextStep: String? = nil) {
         self.message = message
         self.code = code
         self.consent = consent
+        self.nextStep = nextStep
     }
     var errorDescription: String? { message }
 }

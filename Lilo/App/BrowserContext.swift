@@ -6,6 +6,7 @@ import ScreenCaptureKit
 /// App-wide browser services. Windows present them; none of them belongs to a window.
 @MainActor
 final class BrowserContext {
+    private(set) var janisWorkAvailable = false
     static let logger = Logger(liloCategory: "Database")
 
     struct StartupSnapshot: @unchecked Sendable {
@@ -371,17 +372,27 @@ final class BrowserContext {
         spaceManager.loadSpaces(startupSnapshot.spaces)
         spaceManager.delegate = self
         // janis: Reuse the default profile and provision Work once by stable identity.
-        if let personal = profileManager.defaultProfile, personal.name == "Default" || personal.name == "Default".localized {
-            try profileManager.updateProfile(id: personal.id) { $0.name = "Personal".localized }
+        do {
+            if let personal = profileManager.defaultProfile, personal.name == "Default" || personal.name == "Default".localized {
+                try profileManager.updateProfile(id: personal.id) { $0.name = "Personal".localized }
+            }
+        } catch {
+            Self.logger.error("personal profile rename failed: \(error.localizedDescription, privacy: .public)")
         }
-        let workId = settingsStore.get(JanisAgentPolicy.workKey).flatMap(UUID.init(uuidString:))
-        let work = try profileManager.profiles.first(where: { $0.id == workId }) ?? profileManager.createProfile(name: "Work".localized)
-        if work.id != workId { settingsStore.set(JanisAgentPolicy.workKey, value: work.id.uuidString) }
         if spaceManager.spaces.isEmpty, let personal = profileManager.defaultProfile {
             try spaceManager.createHomeSpace(for: personal.id)
         }
-        if !spaceManager.hasSpaces(for: work.id) {
-            try spaceManager.createSpace(name: "Work".localized, icon: "💼", profileId: work.id)
+        janisWorkAvailable = false
+        do {
+            let workId = settingsStore.get(JanisAgentPolicy.workKey).flatMap(UUID.init(uuidString:))
+            let work = try profileManager.profiles.first(where: { $0.id == workId }) ?? profileManager.createProfile(name: "Work".localized)
+            if work.id != workId { settingsStore.set(JanisAgentPolicy.workKey, value: work.id.uuidString) }
+            if !spaceManager.hasSpaces(for: work.id) {
+                try spaceManager.createSpace(name: "Work".localized, icon: "💼", profileId: work.id)
+            }
+            janisWorkAvailable = true
+        } catch {
+            Self.logger.error("work profile setup failed: \(error.localizedDescription, privacy: .public)")
         }
         restoreTabArchive(bootstrap.tabArchive)
         // After the state above: the alert's modal loop runs queued work that reads it.

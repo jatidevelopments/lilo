@@ -33,7 +33,7 @@ extension AgentControl {
             throw AgentToolError("Lilo is not ready yet")
         }
         // Commands go through a window, whichever space it shows.
-        guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
+        guard let commander = context.windows.activeWindow else { throw AgentToolError("No Lilo window is available", code: "needs_user", nextStep: "Open a Lilo window.") }
         var space = agentsSpace(in: profileId)
         if space == nil {
             let created = try spaces.createSpace(name: "Agents".localized, icon: "🤖", color: "#795ceb", profileId: profileId)
@@ -97,7 +97,7 @@ extension AgentControl {
         guard let context, let spaces = context.spaceManager else { throw AgentToolError("Lilo is not ready yet") }
         if let space = spaces.space(with: session.isolatedSpaceId) { return (space, context.windows.windows(showing: space.id).first) }
         guard create else { return nil }
-        guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
+        guard let commander = context.windows.activeWindow else { throw AgentToolError("No Lilo window is available", code: "needs_user", nextStep: "Open a Lilo window.") }
         let space = try spaces.createSpace(
             name: folderName(for: session), icon: "🕶️", color: "#795ceb", profileId: try agentsProfileId(), isPrivate: true
         )
@@ -179,7 +179,7 @@ extension AgentControl {
             if let engine = host.tabManager.engineTab(for: tab.id) { attach(engine, to: host) }
             return tab
         }
-        guard let commander = context?.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
+        guard let commander = context?.windows.activeWindow else { throw AgentToolError("No Lilo window is available", code: "needs_user", nextStep: "Open a Lilo window.") }
         let engine = try makeHiddenEngine(tabId: nil, space: space, nativeConfiguration: nativeConfiguration, commander: commander)
         let tab = Tab(id: engine.id, url: url, spaceId: space.id)
         _ = try commander.applyBrowserCommand(.createTab(spaceId: space.id, tab: tab, activate: false))
@@ -213,7 +213,7 @@ extension AgentControl {
     func closeTab(_ tab: Tab) throws {
         guard let context, let spaceId = context.browserState.owningSpaceId(forTab: tab.id) else { return }
         if let host = context.windows.windows(showing: spaceId).first { return host.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false) }
-        guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
+        guard let commander = context.windows.activeWindow else { throw AgentToolError("No Lilo window is available", code: "needs_user", nextStep: "Open a Lilo window.") }
         context.browserState.discardParkedEngines([tab.id], spaceId: spaceId) { context.discardEngine($0) }
         _ = try commander.applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: tab.id))
     }
@@ -287,12 +287,9 @@ extension AgentControl {
         session.actedOn[tab.id] = Date()
         refreshControlledTabs()
         attach(engine, to: host)
-        guard engine.wake() else { throw AgentToolError("Tab \(number) crashed: close it and open a new one") }
+        guard engine.wake() else { throw AgentToolError("Tab \(number) crashed", code: "needs_user", nextStep: "Reopen the tab in Lilo.") }
         guard evenUnresponsive || !engine.isUnresponsive else {
-            throw AgentToolError("""
-                Tab \(number) is not responding: its page is stuck. Ask the user to wait, reload or close it in Lilo, \
-                or close it with tabs_close_mcp
-                """, code: "needs_user")
+            throw AgentToolError("Tab \(number) is not responding", code: "needs_user", nextStep: "Reload the tab in Lilo.")
         }
         return (tab, engine)
     }
@@ -460,7 +457,7 @@ extension AgentControl {
                 try host.moveToSpace(.folder, id: folderId, targetSpaceId: target.id)
                 continue
             }
-            guard let commander = context.windows.activeWindow else { throw AgentToolError("Open a Lilo window so agents can work in it", code: "needs_user") }
+            guard let commander = context.windows.activeWindow else { throw AgentToolError("No Lilo window is available", code: "needs_user", nextStep: "Open a Lilo window.") }
             context.browserState.discardParkedEngines(ids, spaceId: source.id) { context.discardEngine($0) }
             _ = try commander.applyBrowserCommand(.moveFolderToSpace(
                 folderId: folderId, sourceSpaceId: source.id, targetSpaceId: target.id, allowsPinnedTabs: true

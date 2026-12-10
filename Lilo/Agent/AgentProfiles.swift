@@ -71,7 +71,9 @@ extension AgentControl {
         // A private space's browsing is not the agents' business, not even which profile it is based on.
         let user = context.windows.activeWindow?.tabManager.currentSpaceId.flatMap(spaces.space(with:)).flatMap { $0.isPrivate ? nil : $0.profileId }
         let agents = try agentsProfileId()
-        return profileManager.profiles.map {
+        return profileManager.profiles.filter {
+            context.janisWorkAvailable || $0.id.uuidString != context.settingsStore?.get(JanisAgentPolicy.workKey)
+        }.map {
             // janis: Existing profile IDs survive migration and carry their role by identity.
             let role: JanisAgentPolicy.Profile = if $0.id == agents {
                 .disposable
@@ -90,10 +92,16 @@ extension AgentControl {
     /// Only this conversation's folder moves, to the Agents space of that profile.
     func switchProfile(_ query: String, for session: AgentSession) async throws -> String {
         guard let context, let profileManager = context.profileManager else { throw AgentToolError("Lilo is not ready yet") }
+        if !context.janisWorkAvailable,
+           ["Work", "Work".localized, "Arbeit"].contains(where: { $0.caseInsensitiveCompare(query) == .orderedSame }) {
+            throw JanisAgentPolicy.workUnavailable
+        }
         guard let profile = profileManager.profiles.first(where: {
             $0.id.uuidString == query || (query == "Agents" && $0.id.uuidString == context.settingsStore?.get(Self.agentsProfileKey)) || $0.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-        }) else { throw AgentToolError("No profile \"\(query)\": list_profiles gives their names") }
+        }) else { throw AgentToolError("No profile \"\(query)\"") }
         let agents = try agentsProfileId()
+        if profile.id == context.settingsStore?.get(JanisAgentPolicy.workKey).flatMap(UUID.init(uuidString:)),
+           !context.janisWorkAvailable { throw JanisAgentPolicy.workUnavailable }
         let current = session.profileId ?? agents
         guard current != profile.id else { return "Already in the profile \(profile.name)" }
         if profile.id != agents, !grantedProfiles.contains(Self.grantKey(session, profile.id)) {
@@ -103,7 +111,7 @@ extension AgentControl {
             case .allowed:
                 break
             case .denied:
-                throw AgentToolError("The user declined the profile \(profile.name): do not try again, report that it was declined and ask what to do instead", code: "needs_user", consent: .denied)
+                throw AgentToolError("The user declined the profile \(profile.name)", code: "needs_user", consent: .denied)
             case .expired:
                 throw Self.expiredConsentError(timeout: Self.consentTimeout)
             case .unavailable:

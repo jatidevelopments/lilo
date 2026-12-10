@@ -134,17 +134,29 @@ enum AgentTools {
             return try await JanisAgentPolicy.$foreignTab.withValue(tab.id) {
                 if JanisAgentPolicy.requiresConsent(level, profile: profile) {
                     guard control.context?.browserState.liveEngine(forTab: tab.id) != nil else {
-                        throw AgentToolError("The personal tab needs to be opened in Lilo", code: "needs_user")
+                        throw AgentToolError("The personal tab is closed", code: "needs_user")
                     }
                     let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
                     let ref = (name == "read_page" ? arguments["ref_id"] : arguments["ref"]) as? String
-                    let access = try await control.janisConsent(tool: name, tab: tab, engine: engine, session: session, ref: ref)
                     let privateClick = name == "computer" && arguments["ref"] is String &&
                         ["left_click", "double_click", "triple_click"].contains(arguments["action"] as? String ?? "")
-                    guard privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool"].contains(name) else {
+                    let supported = privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool"].contains(name)
+                    if !supported {
+                        if name == "computer", level == .input {
+                            let frame: WKFrameInfo?
+                            if let ref { frame = try await Self.frame(holding: ref, in: engine) } else { frame = nil }
+                            _ = try await AgentInteractionTools.gateComputerAction(
+                                arguments, frame: frame, engine: engine, session: session, control: control, personal: true
+                            )
+                        }
                         throw AgentToolError("This tool cannot be restricted to the approved document and frame")
                     }
-                    guard control.janisTarget(arguments["tabId"], session: session)?.0.id == space.id,
+                    let access = try await control.janisConsent(
+                        tool: name, tab: tab, engine: engine, session: session, ref: ref,
+                        level: level, arguments: arguments
+                    )
+                    guard let resolved = control.janisTarget(arguments["tabId"], session: session),
+                          resolved.0.id == space.id, resolved.1.id == tab.id, resolved.2 == owned,
                           !control.janisStopped, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
                     return try await JanisAgentPolicy.$documentAccess.withValue(access) {
                         if privateClick {
@@ -426,7 +438,7 @@ enum AgentTools {
                 answer = result
             }
             if answer as? String == "__janis_conflict" { throw JanisAgentPolicy.changed }
-            if answer as? String == "__janis_consequential" { throw AgentToolError("Consequential actions are unavailable in the personal profile") }
+            if answer as? String == "__janis_consequential" { throw JanisAgentPolicy.personalConsequential }
             return answer
         } catch let error as AgentToolError {
             throw error
@@ -489,7 +501,7 @@ enum AgentTools {
         guard !ref.hasPrefix("ref_"), let cut = ref.range(of: "_ref_") else { return nil }
         let prefix = String(ref[..<cut.lowerBound]) + "_"
         guard let frame = await subframes(of: engine).first(where: { $0.prefix == prefix })?.frame else {
-            throw AgentToolError("Element \(ref) not found: its frame is gone, read the page again", code: "not_found")
+            throw AgentToolError("Element \(ref) not found: its frame is gone", code: "not_found", nextStep: "Read the current tab again.")
         }
         return frame
     }
@@ -680,7 +692,7 @@ enum AgentTools {
         let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
         // WebKit's words when the document the script ran in went away.
         guard message.contains("no longer reachable") else { return message }
-        return "The page navigated or reloaded while the script ran, which lost its result: read the page again"
+        return "The page navigated or reloaded while the script ran, which lost its result"
     }
 
     /// Resolves true once the DOM held still for `quietMs`, false at `maxMs` or before the document completes.

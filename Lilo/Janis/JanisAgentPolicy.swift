@@ -45,7 +45,7 @@ enum JanisAgentPolicy {
         }
         if profile == .personal, name == "fetch",
            !["GET", "HEAD", "OPTIONS"].contains((arguments["method"] as? String ?? "GET").uppercased()) {
-            throw AgentToolError("Consequential actions are unavailable in the personal profile")
+            throw personalConsequential
         }
         if !own && name == "network_response", arguments["har"] as? Bool == true {
             throw AgentToolError("HAR export is unavailable outside your own area")
@@ -65,6 +65,7 @@ enum JanisAgentPolicy {
         let tabId: UUID
         let token: String
         let url: URL?
+        let origin: String
     }
 
     struct ActionApproval {
@@ -82,6 +83,13 @@ enum JanisAgentPolicy {
     @TaskLocal static var documentAccess: DocumentAccess?
     static var document: Document? { documentAccess?.document }
     @TaskLocal static var foreignTab: UUID?
+    static let personalConsequential = AgentToolError(
+        "Consequential actions are unavailable in the personal profile", code: "needs_user",
+        nextStep: "Diese Aktion selbst in Lilo ausführen."
+    )
+    static let workUnavailable = AgentToolError(
+        "The work profile is unavailable", code: "unsupported", nextStep: "Restart Lilo.".localized
+    )
     static let changed = AgentToolError("The approved tab, document, frame or origin changed", code: "conflict")
 }
 
@@ -123,8 +131,8 @@ extension AgentControl {
         let result = try? await engine.wkWebView.callAsyncJavaScript(
             source, arguments: ["token": UUID().uuidString], in: frame, contentWorld: AgentInput.world
         ) as? String
-        guard let result, engine.currentURL == url else { throw JanisAgentPolicy.changed }
-        return .init(tabId: engine.id, token: result, url: url)
+        guard let result, let origin = result.split(separator: "\n").dropFirst().first, engine.currentURL == url else { throw JanisAgentPolicy.changed }
+        return .init(tabId: engine.id, token: result, url: url, origin: String(origin))
     }
 
     func janisValidate(
@@ -140,26 +148,84 @@ extension AgentControl {
               context?.browserState.owningSpaceId(forTab: engine.id) == approval.spaceId,
               context?.browserState.liveEngine(forTab: engine.id) === engine else { throw JanisAgentPolicy.changed }
         try Task.checkCancellation()
+        guard !janisStopped, !session.janisStopped, !session.connection.isClosed else {
+            throw AgentToolError("Agent actions are stopped", code: "needs_user")
+        }
     }
 
     func janisConsent(
-        tool: String, tab: Tab, engine: WKWebViewTab, session: AgentSession, ref: String?
+        tool: String, tab: Tab, engine: WKWebViewTab, session: AgentSession, ref: String?, level: JanisAgentPolicy.Level, arguments: [String: Any]
     ) async throws -> JanisAgentPolicy.DocumentAccess {
         guard let spaceId = context?.browserState.owningSpaceId(forTab: tab.id) else { throw JanisAgentPolicy.changed }
         let frame: WKFrameInfo?
         if let ref { frame = try await AgentTools.frame(holding: ref, in: engine) } else { frame = nil }
         let document = try await janisDocument(engine, frame: frame)
-        let site = (frame?.request.url ?? document.url)?.host() ?? ""
-        let answer = await askAboutAction(
-            ["kind": tool, "label": ref.map { "\(tool) (\($0))" } ?? tool, "site": site, "tab": engine.currentTitle ?? ""],
-            engine: engine, session: session
-        )
-        AgentCallSent.current?.consent = answer
-        try Task.checkCancellation()
-        guard answer == .allowed else {
-            throw AgentToolError("Personal tab access requires approval", code: "needs_user", consent: answer)
+        let approval = JanisAgentPolicy.ActionApproval(document: document, frame: frame, spaceId: spaceId)
+        if level == .input, tool == "computer" {
+            _ = try await AgentInteractionTools.gateComputerAction(arguments, frame: frame, engine: engine, session: session, control: self, personal: true)
+            try await janisValidate(approval, engine: engine, session: session)
+        } else if tool == "form_input", ref != nil {
+            let classified = try await AgentTools.page(engine, "consequential", ref.map { ["ref": $0] } ?? [:], in: frame)
+            if (classified as? [String: Any])?["label"] is String { throw JanisAgentPolicy.personalConsequential }
+            try await janisValidate(approval, engine: engine, session: session)
         }
-        try await janisValidate(.init(document: document, frame: frame, spaceId: spaceId), engine: engine, session: session)
+        let origin = document.origin
+        let cacheable = level == .read && origin != "null"
+        if cacheable, session.janisReadOrigins.contains(origin) {
+            try await janisValidate(approval, engine: engine, session: session)
+            return .init(document: document, frame: frame, ref: ref)
+        }
+        let site = origin == "null" ? (frame?.request.url ?? document.url)?.host() ?? "" : origin
+        let action = ["kind": tool, "label": ref.map { "\(tool) (\($0))" } ?? tool, "site": site, "tab": engine.currentTitle ?? ""]
+        let revision = session.janisReadConsentRevision
+        let answer: ConsentAnswer
+        if cacheable {
+            let question = session.janisReadQuestions[origin] ?? (
+                id: UUID(), task: Task { @MainActor in
+                    await askAboutAction(action, engine: engine, session: session)
+                }
+            )
+            session.janisReadQuestions[origin] = question
+            answer = await question.task.value
+            // A denial, stop or disconnect may have invalidated this question while it was presented.
+            if session.janisReadConsentRevision != revision {
+                try Task.checkCancellation()
+                if answer == .denied {
+                    throw AgentToolError("Personal tab access was declined", code: "needs_user", consent: answer)
+                }
+                throw JanisAgentPolicy.changed
+            }
+            // Keep the resolved question until validation completes so a concurrent reader can reuse it.
+            defer {
+                if session.janisReadQuestions[origin]?.id == question.id {
+                    session.janisReadQuestions[origin] = nil
+                }
+            }
+            try await janisFinishConsent(answer, approval: approval, engine: engine, session: session)
+            guard session.janisReadConsentRevision == revision else { throw JanisAgentPolicy.changed }
+            session.janisReadOrigins.insert(origin)
+        } else {
+            answer = await askAboutAction(action, engine: engine, session: session)
+            try await janisFinishConsent(answer, approval: approval, engine: engine, session: session)
+        }
         return .init(document: document, frame: frame, ref: ref)
     }
+    private func janisFinishConsent(
+        _ answer: ConsentAnswer, approval: JanisAgentPolicy.ActionApproval, engine: WKWebViewTab, session: AgentSession
+    ) async throws {
+        AgentCallSent.current?.consent = answer
+        try Task.checkCancellation()
+        switch answer {
+        case .allowed:
+            try await janisValidate(approval, engine: engine, session: session)
+        case .denied:
+            session.invalidateJanisReadConsent()
+            throw AgentToolError("Personal tab access was declined", code: "needs_user", consent: answer)
+        case .expired:
+            throw Self.expiredConsentError(timeout: Self.actionConsentTimeout)
+        case .unavailable:
+            throw Self.unavailableConsentError
+        }
+    }
+
 }
