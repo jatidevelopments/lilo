@@ -36,6 +36,57 @@ final class WKBackend: NSObject {
     /// The download's URL and the page it came from, written to the finished file as Chrome and Safari do. Private Spaces' have none.
     private var whereFroms: [Int64: [String]] = [:]
 
+    private var agentDownloads: [WKDownload: CheckedContinuation<DownloadItem, any Error>] = [:]
+
+    func agentDownload(_ download: WKDownload) async throws -> DownloadItem {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                agentDownloads[download] = continuation
+                startTracking(download)
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard self.agentDownloads[download] != nil else { return }
+                if let id = self.activeDownloads[download] {
+                    self.cancel(id: id)
+                } else {
+                    let continuation = self.agentDownloads.removeValue(forKey: download)
+                    download.cancel { _ in
+                        continuation?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
+                    }
+                }
+            }
+        }
+    }
+
+    nonisolated static func agentResponseError(_ response: URLResponse) -> AgentToolError? {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if status == 404 || status == 410 {
+            return AgentToolError("Download was not found", code: "not_found")
+        }
+        if status == 401 || status == 403 || response.mimeType == "text/html" || response.mimeType == "application/xhtml+xml" {
+            return AgentToolError("Download requires login", code: "needs_user",
+                                  nextStep: "Sign in using the target tab in Lilo, then retry.")
+        }
+        if !(200..<300).contains(status) {
+            return AgentToolError("Download response is unsupported", code: "unsupported")
+        }
+        return nil
+    }
+
+    nonisolated static func agentFailure(_ error: any Error) -> AgentToolError {
+        let error = error as NSError
+        if (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOSPC)) ||
+            (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError) ||
+            (error.domain == NSURLErrorDomain && error.code == NSURLErrorCannotWriteToFile) {
+            return AgentToolError("Cannot write download", code: "conflict")
+        }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError, underlying !== error {
+            return agentFailure(underlying)
+        }
+        return AgentToolError("Download interrupted", code: "unclear_outcome")
+    }
+
     private let flight = InFlightDownloads()
 
     /// KVO on WKDownload.progress (the delegate has no progress callback). Raw KVO fires per network chunk, so a leading-edge gate
@@ -89,7 +140,9 @@ final class WKBackend: NSObject {
 
     func cancel(id: Int64) {
         guard let download = activeDownloads.first(where: { $0.value == id })?.key else { return }
+        let completion = agentDownloads.removeValue(forKey: download)
         stopObservingProgress(for: download)
+        whereFroms[id] = nil
         activeDownloads.removeValue(forKey: download)
         // WebKit leaves the bytes it wrote under the final name. Chrome deletes them; the row says the file is gone, so nothing
         // later deletes another download that takes the name.
@@ -99,6 +152,7 @@ final class WKBackend: NSObject {
         }?.destinationPath
         download.cancel { _ in
             if let path { try? FileManager.default.removeItem(atPath: path) }
+            completion?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
         }
     }
 
@@ -163,7 +217,7 @@ final class WKBackend: NSObject {
     }
 
     /// Resolves a filename to a path in the given directory that neither exists nor is `reserved`.
-    nonisolated static func resolveDestination(for suggestedFilename: String, in directory: URL, reserved: Set<String> = []) -> URL {
+    nonisolated static func resolveDestination(for suggestedFilename: String, in directory: URL, reserved: Set<String> = [], agent: Bool = false) -> URL {
         let destination = directory.appendingPathComponent(suggestedFilename)
         var finalURL = destination
         var name = destination.deletingPathExtension().lastPathComponent
@@ -175,9 +229,10 @@ final class WKBackend: NSObject {
             name = (name as NSString).deletingPathExtension
             ext = "\(inner).\(ext)"
         }
-        var counter = 1
+        var counter = agent ? 2 : 1
         while reserved.contains(finalURL.path) || FileManager.default.fileExists(atPath: finalURL.path) {
-            let newName = ext.isEmpty ? "\(name) (\(counter))" : "\(name) (\(counter)).\(ext)"
+            let basename = agent ? "\(name)-\(counter)" : "\(name) (\(counter))"
+            let newName = ext.isEmpty ? basename : "\(basename).\(ext)"
             finalURL = destination.deletingLastPathComponent().appendingPathComponent(newName)
             counter += 1
         }
@@ -192,9 +247,14 @@ extension WKBackend: WKDownloadDelegate {
         suggestedFilename: String
     ) async -> URL? {
         // In-flight files may not exist yet: skipping their paths keeps two downloads of one name apart.
+        let agent = await MainActor.run { agentDownloads[download] != nil }
+        if agent, let error = Self.agentResponseError(response) {
+            await MainActor.run { agentDownloads.removeValue(forKey: download)?.resume(throwing: error) }
+            return nil
+        }
         let (dir, proposedURL) = await MainActor.run {
             let dir = resolvedDownloadsFolder(downloadsFolderProvider())
-            let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: pendingDestinations.union(flight.destinationPaths))
+            let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: pendingDestinations.union(flight.destinationPaths), agent: agent)
             pendingDestinations.insert(url.path)
             return (dir, url)
         }
@@ -203,8 +263,14 @@ extension WKBackend: WKDownloadDelegate {
             bytesReceived: 0, totalBytes: response.expectedContentLength,
             state: .inProgress, startedAt: Date(), fileMissing: false)
         item.mimeType = response.mimeType
-        let suggested = await suggestedDestination(for: download, item: item, in: dir)
-        guard let finalURL = await destination(for: suggested.url, from: await download.webView, prompts: suggested.prompts) else {
+        let selected: URL?
+        if agent {
+            selected = proposedURL
+        } else {
+            let suggested = await suggestedDestination(for: download, item: item, in: dir)
+            selected = await destination(for: suggested.url, from: await download.webView, prompts: suggested.prompts)
+        }
+        guard let finalURL = selected else {
             await MainActor.run { _ = pendingDestinations.remove(proposedURL.path) }
             return nil
         }
@@ -214,7 +280,9 @@ extension WKBackend: WKDownloadDelegate {
         let tracked: Bool = await MainActor.run { [item] in
             var item = item
             pendingDestinations.remove(proposedURL.path)
+            guard !agent || agentDownloads[download] != nil else { return false }
             guard (try? store?.insert(&item)) != nil, let id = item.id else {
+                agentDownloads.removeValue(forKey: download)?.resume(throwing: AgentToolError("Download could not be tracked", code: "conflict"))
                 // Returning nil from decideDestination makes WebKit cancel silently, so leave a trail.
                 Self.logger.error("download dropped before tracking (store nil or insert failed), WebKit will cancel: \(finalURL.lastPathComponent, privacy: .private) from \(response.url?.absoluteString ?? "nil", privacy: .private)")
                 return false
@@ -244,7 +312,8 @@ extension WKBackend: WKDownloadDelegate {
                 if item.totalBytes > 0 { item.bytesReceived = item.totalBytes }  // throttled progress may lag the final bytes; snap to 100%
                 return true
             }
-            guard settled != nil else { return }
+            guard let settled else { return }
+            agentDownloads.removeValue(forKey: download)?.resume(returning: settled)
             activeDownloads.removeValue(forKey: download)
         }
     }
@@ -252,14 +321,22 @@ extension WKBackend: WKDownloadDelegate {
     nonisolated func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         Task { @MainActor in
             stopObservingProgress(for: download)
-            if let id = activeDownloads[download], resumeData != nil { onResumableFailure?(id, error) }
+            let completion = agentDownloads.removeValue(forKey: download)
+            if let id = activeDownloads[download], completion == nil, resumeData != nil { onResumableFailure?(id, error) }
             let settled = activeDownloads[download].flatMap { id in
                 flight.settle(id) { item in
-                    DownloadQuarantine.stamp(path: item.destinationPath, source: item.url)
-                    item.state = .interrupted; item.error = error.localizedDescription; item.endedAt = Date(); item.resumeData = resumeData
+                    if completion != nil {
+                        try? FileManager.default.removeItem(atPath: item.destinationPath)
+                        item.fileMissing = true
+                    } else {
+                        DownloadQuarantine.stamp(path: item.destinationPath, source: item.url)
+                        item.resumeData = resumeData
+                    }
+                    item.state = .interrupted; item.error = error.localizedDescription; item.endedAt = Date()
                     return true
                 }
             }
+            completion?.resume(throwing: Self.agentFailure(error))
             guard settled != nil else {
                 Self.logger.error("download failed before it was tracked: \(error.localizedDescription, privacy: .public)")
                 return

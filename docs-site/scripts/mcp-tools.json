@@ -1,4 +1,5 @@
 {
+  "download": "Downloads an HTTP(S) file in the target tab’s profile and returns its ID, status, path, size and SHA-256 checksum.",
   "rules_explain": "Explains which sorting rules match and why the first one wins.",
   "rules_apply": "Applies the first matching rule to an accessible tab as a structure batch.",
   "checkpoint_create": "Saves the structure of one persistent profile.",

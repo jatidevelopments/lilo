@@ -10,7 +10,7 @@ enum JanisAgentPolicy {
     static let levels: [String: Level] = [
         "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,
         "browser_config": .metadata, "list_connected_browsers": .metadata,
-        "page_pdf": .read, "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
+        "download": .read, "page_pdf": .read, "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
         "read_console_messages": .read, "read_network_requests": .read, "network_response": .read,
         "navigate": .input, "form_input": .input, "javascript_tool": .input, "fetch": .input,
         "computer": .input, "resize_window": .input, "file_upload": .input, "upload_image": .input,

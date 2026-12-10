@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-enum DownloadState: String, Codable {
+enum DownloadState: String, Codable, Sendable {
     case inProgress, paused, complete, interrupted
 }
 
@@ -25,7 +25,7 @@ struct DownloadKey: Hashable {
     let id: Int64
 }
 
-struct DownloadItem: Codable, FetchableRecord, MutablePersistableRecord {
+struct DownloadItem: Sendable, Codable, FetchableRecord, MutablePersistableRecord {
     static let databaseTableName = "downloads"
 
     var id: Int64?

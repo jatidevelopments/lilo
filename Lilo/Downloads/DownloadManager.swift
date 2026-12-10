@@ -145,6 +145,12 @@ final class DownloadManager {
         lane(for: store).wk.startTracking(download)
     }
 
+    func agentDownload(_ request: URLRequest, in view: WKWebView, store: DownloadStore) async throws -> DownloadItem {
+        try Task.checkCancellation()
+        let download = await view.startDownload(using: request)
+        return try await lane(for: store).wk.agentDownload(download)
+    }
+
     /// The private space's memory store, created with its first download. Nil only when SQLite cannot open one.
     private func privateStore(forSpace spaceId: UUID) -> DownloadStore? {
         if let store = privateStores[spaceId] { return store }

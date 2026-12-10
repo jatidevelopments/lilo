@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import WebKit
 
@@ -52,6 +53,9 @@ enum AgentTools {
         ], required: ["tabIds", "spaceId"]),
         tool("tabs_list", "List accessible Spaces, profiles and tabs.", [:]),
         // janis: Export via the same AppKit print operation as Print Page.
+        tool("download", "Download an HTTP(S) file using the target tab’s profile.", [
+            "tabId": prop("integer", "Target tab ID."), "url": prop("string", "File URL.")
+        ], required: ["tabId", "url"]),
         tool("page_pdf", "Save the target page as an A4 PDF in Downloads/lilo.", ["tabId": prop("integer", "Target tab ID.")], required: ["tabId"]),
         tool("tabs_context_mcp", """
             Get context information about your tab group in Lilo's Agents space. Returns all tab IDs inside the group if it \
@@ -199,7 +203,7 @@ enum AgentTools {
                     let ref = (name == "read_page" ? arguments["ref_id"] : arguments["ref"]) as? String
                     let privateClick = name == "computer" && arguments["ref"] is String &&
                         ["left_click", "double_click", "triple_click"].contains(arguments["action"] as? String ?? "")
-                    let supported = privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool", "page_pdf"].contains(name)
+                    let supported = privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool", "page_pdf", "download"].contains(name)
                     if !supported {
                         if name == "computer", level == .input {
                             let frame: WKFrameInfo?
@@ -258,10 +262,50 @@ enum AgentTools {
         }
     }
 
+    private static func download(
+        _ arguments: [String: Any], session: AgentSession, control: AgentControl
+    ) async throws -> [String: Any] {
+        guard let raw = arguments["url"] as? String, let url = URL(string: raw),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              url.user == nil, url.password == nil else {
+            throw AgentToolError("An HTTP(S) download URL is required", code: "unsupported")
+        }
+        let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
+        if let approved = JanisAgentPolicy.document {
+            let current = try await control.janisDocument(engine)
+            guard current.token == approved.token, !engine.isLoading,
+                  let page = approved.url, page.scheme == url.scheme, page.host == url.host,
+                  page.port == url.port else { throw JanisAgentPolicy.changed }
+        }
+        guard let target = control.janisTarget(arguments["tabId"], session: session),
+              target.1.id == engine.id, !target.0.isPrivate, let context = control.context,
+              !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+            throw JanisAgentPolicy.changed
+        }
+        let store = try context.profileContexts.context(for: target.0.profileId).downloads
+        let item = try await context.downloadManager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: store)
+        let path = item.destinationPath
+        let result = try await Task.detached {
+            let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? file.close() }
+            var hash = SHA256()
+            var size = 0
+            while let data = try file.read(upToCount: 1_048_576), !data.isEmpty {
+                size += data.count
+                hash.update(data: data)
+            }
+            return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+        }.value
+        return ["downloadId": item.id ?? 0, "status": item.state.rawValue, "path": path,
+                "size": result.0, "sha256": result.1]
+    }
+
     private static func dispatch(
         _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
         switch name {
+        case "download":
+            return [.text(json(try await download(arguments, session: session, control: control)))]
         case "page_pdf": // janis: No print or save panel.
             let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
             let view = engine.wkWebView

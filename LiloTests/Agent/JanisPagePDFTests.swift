@@ -1,3 +1,4 @@
+import CryptoKit
 import PDFKit
 import XCTest
 @testable import Lilo
@@ -48,5 +49,53 @@ final class JanisPagePDFTests: AgentToolTestCase {
             XCTAssertEqual(error.code, JanisToolCode.busy.rawValue)
             XCTAssertEqual(error.message, "Page is still loading")
         }
+    }
+}
+
+@MainActor
+final class JanisDownloadTests: AgentToolTestCase {
+    func testDownloadReturnsSizeAndSHA256For50MB() async throws {
+        let data = Data(repeating: 42, count: 50 * 1024 * 1024)
+        let filename = "\(UUID()).bin"
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\(filename)"], data)
+        }
+        let tab = try await newAgentTab()
+        let reply = await client.callTool("download", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/\(filename)"])
+        withExtendedLifetime(server) {}
+        XCTAssertFalse(reply.isError, reply.text)
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any])
+        let path = try XCTUnwrap(result["path"] as? String)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        XCTAssertEqual(result["status"] as? String, "complete")
+        XCTAssertGreaterThan(result["downloadId"] as? Int ?? 0, 0)
+        XCTAssertEqual(result["size"] as? Int, data.count)
+        XCTAssertEqual(result["sha256"] as? String, SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+    }
+
+    func testDownloadF1RejectsHTML() async throws {
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type: text/html"], Data("<form>Sign in</form>".utf8))
+        }
+        let tab = try await newAgentTab()
+        let reply = await client.callTool("download", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/file"])
+        withExtendedLifetime(server) {}
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "needs_user")
+        XCTAssertNotNil(reply.meta["lilo/nextStep"])
+    }
+
+    func testDownloadF2UsesDashTwoForReservedName() {
+        let folder = FileManager.default.temporaryDirectory
+        let reserved = folder.appendingPathComponent("file.zip").path
+        XCTAssertEqual(WKBackend.resolveDestination(for: "file.zip", in: folder, reserved: [reserved], agent: true).lastPathComponent,
+                       "file-2.zip")
+    }
+
+    func testDownloadF3MapsCancellationToUnclearOutcome() {
+        XCTAssertEqual(WKBackend.agentFailure(URLError(.cancelled)).code, "unclear_outcome")
+    }
+
+    func testDownloadF4MapsDiskFullToConflict() {
+        XCTAssertEqual(WKBackend.agentFailure(CocoaError(.fileWriteOutOfSpace)).code, "conflict")
     }
 }
