@@ -5,12 +5,41 @@ import GRDB
 /// `SessionPersistence` when one exists, or to the profile's pool otherwise.
 @MainActor
 final class SessionPersistenceCoordinator {
+    // janis: Reservations cover the live mutation as well as the storage commit.
+    enum StructureReservationError: Error { case busy }
+    private var reservedSpaces: Set<UUID> = []
     private let dbManager: DatabaseManager
     private let liveStore: (UUID) -> SessionPersistence?
 
     init(dbManager: DatabaseManager, liveStore: @escaping (UUID) -> SessionPersistence?) {
         self.dbManager = dbManager
         self.liveStore = liveStore
+    }
+
+    func withStructureReservation<T>(spaces: Set<UUID>, perform: () throws -> T) throws -> T {
+        let ordered = spaces.sorted { $0.uuidString < $1.uuidString }
+        guard ordered.allSatisfy({ !reservedSpaces.contains($0) }) else { throw StructureReservationError.busy }
+        for spaceId in ordered { reservedSpaces.insert(spaceId) }
+        defer { reservedSpaces.subtract(spaces) }
+        return try perform()
+    }
+
+    func structureRevisions(for spaceIds: Set<UUID>, inProfile profileId: UUID) throws -> [UUID: Int64] {
+        try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId)).structureRevisions(for: spaceIds)
+    }
+
+    func persistStructureBatch(
+        _ batch: SpaceTabStateStore.StructureBatch,
+        states: [(spaceId: UUID, state: SpaceTabState)],
+        inProfile profileId: UUID
+    ) throws {
+        try withStructureReservation(spaces: Set(batch.revisions.keys)) {
+            if let persistence = liveStore(profileId) {
+                try persistence.saveStructureBatch(batch, states: states)
+            } else {
+                try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId)).saveStructureBatch(batch, states: states)
+            }
+        }
     }
 
     func persistSpaceTabState(_ state: SpaceTabState, spaceId: UUID, inProfile profileId: UUID) throws {

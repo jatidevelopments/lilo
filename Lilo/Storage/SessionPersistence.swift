@@ -160,17 +160,29 @@ final class SessionPersistence {
     }
 
     func saveSpaceTabStates(_ states: [(spaceId: UUID, state: SpaceTabState)]) throws {
-        saveTimer?.invalidate()
-        saveTimer = nil
-        let savedSpaceIds = Set(states.map(\.spaceId))
-
         try SpaceTabStateStore(dbPool: tabDBPool).saveMany(states)
-        // Unrepaired: the write repairs its own copy, and the snapshot only has to tell these
-        // states apart from an older one a failed async save would re-enqueue.
-        for state in states {
-            lastSnapshotsBySpaceId[state.spaceId] = state.state
+        didSaveSpaceTabStates(states)
+    }
+
+    // janis: A synchronous batch queues behind earlier async writes. Drop older pending
+    // snapshots only after commit, and keep the debounce timer for unrelated spaces.
+    func saveStructureBatch(
+        _ batch: SpaceTabStateStore.StructureBatch,
+        states: [(spaceId: UUID, state: SpaceTabState)]
+    ) throws {
+        try SpaceTabStateStore(dbPool: tabDBPool).saveStructureBatch(batch, states: states)
+        didSaveSpaceTabStates(states)
+    }
+
+    private func didSaveSpaceTabStates(_ states: [(spaceId: UUID, state: SpaceTabState)]) {
+        for entry in states {
+            lastSnapshotsBySpaceId[entry.spaceId] = entry.state
+            pendingStatesBySpaceId.removeValue(forKey: entry.spaceId)
         }
-        pendingStatesBySpaceId = pendingStatesBySpaceId.filter { !savedSpaceIds.contains($0.key) }
+        if pendingStatesBySpaceId.isEmpty {
+            saveTimer?.invalidate()
+            saveTimer = nil
+        }
     }
 
     func restoreSpaceTabState(forSpace spaceId: UUID) throws -> SpaceTabState {

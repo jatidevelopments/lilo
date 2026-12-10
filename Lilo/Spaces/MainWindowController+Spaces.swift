@@ -191,6 +191,17 @@ extension MainWindowController {
         }
 
         guard sourceSpaceId != targetSpaceId else { return }
+        try coordinator.withStructureReservation(spaces: [sourceSpaceId, targetSpaceId]) {
+            try moveReservedItem(kind, id: id, from: sourceSpace, to: targetSpace, coordinator: coordinator, spaceManager: spaceManager)
+        }
+    }
+
+    private func moveReservedItem(
+        _ kind: TabTreeItem.Kind, id: UUID, from sourceSpace: Space, to targetSpace: Space,
+        coordinator: SessionPersistenceCoordinator, spaceManager: SpaceManager
+    ) throws {
+        let sourceSpaceId = sourceSpace.id
+        let targetSpaceId = targetSpace.id
         // A bookmark keeps its place in a private Space, so it would be lost when that Space closes.
         if kind == .tab, targetSpace.isPrivate, tabManager.tab(for: id)?.isBookmarked == true { return }
 

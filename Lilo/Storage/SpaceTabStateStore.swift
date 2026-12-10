@@ -77,6 +77,60 @@ struct SpaceTabStateStore: Sendable {
         }
     }
 
+    // janis: The journal and all affected rows share the profile writer transaction.
+    struct StructureBatch: Sendable {
+        let id: UUID
+        let owner: String
+        let revisions: [UUID: Int64]
+    }
+
+    enum StructureWriteError: Error, Equatable {
+        case staleSpace(UUID)
+        case mismatchedSpaces
+    }
+
+    func structureRevisions(for spaceIds: Set<UUID>) throws -> [UUID: Int64] {
+        try dbPool.read { db in
+            try Dictionary(uniqueKeysWithValues: spaceIds.map { id in
+                (id, try Self.structureRevision(on: db, spaceId: id))
+            })
+        }
+    }
+
+    func saveStructureBatch(_ batch: StructureBatch, states: [(spaceId: UUID, state: SpaceTabState)]) throws {
+        let ordered = states.sorted { $0.spaceId.uuidString < $1.spaceId.uuidString }
+        let ids = Set(ordered.map(\.spaceId))
+        guard !ids.isEmpty, ids.count == ordered.count, ids == Set(batch.revisions.keys) else {
+            throw StructureWriteError.mismatchedSpaces
+        }
+        try dbPool.write { db in
+            try db.execute(
+                sql: "INSERT INTO janisStructureBatches (id, owner, committedAt) VALUES (?, ?, ?)",
+                arguments: [batch.id.uuidString, batch.owner, Date()]
+            )
+            for entry in ordered {
+                let revision = try Self.structureRevision(on: db, spaceId: entry.spaceId)
+                guard revision == batch.revisions[entry.spaceId] else {
+                    throw StructureWriteError.staleSpace(entry.spaceId)
+                }
+                try db.execute(
+                    sql: """
+                    INSERT INTO janisStructureBatchSpaces (batchId, spaceId, previousState, previousRevision)
+                    VALUES (?, ?, (SELECT state FROM spaceTabStates WHERE spaceId = ?), ?)
+                    """,
+                    arguments: [batch.id.uuidString, entry.spaceId.uuidString, entry.spaceId.uuidString, revision]
+                )
+            }
+            try Self.writeManyOn(db: db, states: ordered)
+        }
+    }
+
+    private static func structureRevision(on db: Database, spaceId: UUID) throws -> Int64 {
+        try Int64.fetchOne(
+            db, sql: "SELECT revision FROM janisStructureRevisions WHERE spaceId = ?", arguments: [spaceId.uuidString]
+        ) ?? 0
+    }
+
     /// Encodes and upserts `states` on an open writer connection, sync or async: encoding runs on the writer queue, never on the main actor.
     static func writeManyOn(db: Database, states: [(spaceId: UUID, state: SpaceTabState)]) throws {
         for (spaceId, state) in states {

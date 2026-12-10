@@ -140,3 +140,8 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - Die pauschale Schreibsperre außerhalb des eigenen Bereichs entfällt. Privates Lesen und unterstützte Eingaben bleiben an Dokument und Freigabe gebunden. Die Folgen- und Cookie-Sperren gelten weiter.
 - Element-Refs tragen eine Dokumentgeneration. Nach einer Neuladung kann ein alter Ref kein Element des neuen Dokuments adressieren. Beim Lesen eines verworfenen Tabs wartet Lilo auf das wiederhergestellte Dokument.
 - Offen bleiben Schreibkoordination, Ordnen mit Batch-Undo, Sicherungspunkte, YAML-Regeln, der Download-MCP-Pfad sowie weitere Falltests und die Live-Abnahmen. Für BrowserOS fehlt der Archivpfad für alte Tabs.
+
+## Phase 2b · Schreibkoordination
+
+- `SessionPersistenceCoordinator` reserviert beim Space-Wechsel eines Tabs oder Ordners Quelle und Ziel. Der Batch-Schreibpfad nutzt dieselbe Koordination.
+- Je Profil speichert SQLite die Space-Revisionen und die Vorzustände eines Batches in derselben Transaktion wie die Tab-Bäume. Der synchrone GRDB-Aufruf kehrt nach dem Commit zurück. Lilos WAL mit `synchronous=NORMAL` schützt bestätigte Transaktionen vor einem App-Absturz. Bei Stromausfall können die jüngsten Transaktionen verloren gehen.

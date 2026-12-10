@@ -321,6 +321,30 @@ enum Migrations {
             try db.execute(sql: "CREATE INDEX idx_historyVisit_terminal_visitedAt ON historyVisit(visitedAt DESC) WHERE openedFrom IS NOT NULL")
         }
 
+        // janis: Include ordinary session writes and deletions in the committed revision.
+        migrator.registerMigration("janis-structure-v1") { db in
+            try db.execute(sql: """
+                CREATE TABLE janisStructureRevisions (spaceId TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL);
+                CREATE TABLE janisStructureBatches (id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, committedAt DATETIME NOT NULL);
+                CREATE TABLE janisStructureBatchSpaces (
+                    batchId TEXT NOT NULL REFERENCES janisStructureBatches(id) ON DELETE CASCADE,
+                    spaceId TEXT NOT NULL,
+                    previousState BLOB,
+                    previousRevision INTEGER NOT NULL,
+                    PRIMARY KEY (batchId, spaceId)
+                );
+                """)
+            for (event, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+                try db.execute(sql: """
+                    CREATE TRIGGER janisStructureRevision_\(event) AFTER \(event) ON spaceTabStates
+                    BEGIN
+                        INSERT INTO janisStructureRevisions (spaceId, revision) VALUES (\(row).spaceId, 1)
+                        ON CONFLICT(spaceId) DO UPDATE SET revision = revision + 1;
+                    END
+                    """)
+            }
+        }
+
         try migrator.migrate(db)
     }
 }
