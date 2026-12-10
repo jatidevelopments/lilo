@@ -340,7 +340,7 @@ enum AgentTools {
             let (space, host) = try control.agentSpace(for: session)
             guard control.janisProfile(of: space) == profile else { throw JanisAgentPolicy.changed }
             guard let window = host ?? control.context?.windows.activeWindow else { throw AgentControl.unavailableConsentError }
-            let document = try index.document(path: family.current.path, reference: family.reference)
+            let document = try index.resolveDocument(id: id)
             let folderId = space.id == session.isolatedSpaceId ? nil : try control.agentFolder(for: session, create: true).folderId
             let tab = try window.showReportsDocument(document, in: space.id, folderId: folderId, activate: host != nil)
             if space.id == session.isolatedSpaceId { session.explicitIsolatedTabIds.insert(tab.id) }

@@ -170,8 +170,15 @@ extension ReportsIndex {
         let date: Double
         let paths: [String]
         let versions: Int
+        let entries: [Entry]
+        let opened: Double
+        let done: Double?
         let status: String
         let comments: Int
+
+        func status(at date: Double) -> String {
+            done.map { $0 >= date } == true ? "done" : (opened < date ? "unread" : "read")
+        }
 
         var reference: ReportsDocument.Reference {
             .init(id: id, path: current.path, version: current.hash)
@@ -223,7 +230,7 @@ extension ReportsIndex {
 
     func resolveDocument(id: String) throws -> ReportsDocument {
         let family = try family(id: id)
-        return try document(path: family.current.path, reference: family.reference)
+        return try document(path: family.current.path, preferredFamily: family.id)
     }
 
     private func verifyApproved(_ entry: Entry?, db: borrowing Connection) throws {
@@ -238,7 +245,7 @@ extension ReportsIndex {
         }
     }
 
-    private func families(_ db: borrowing Connection, baseline: Double? = nil) throws -> [Family] {
+    func families(_ db: borrowing Connection, baseline: Double? = nil) throws -> [Family] {
         let read: (borrowing Row) -> Entry = { row in
             Entry(path: Self.string(row, 0), date: row.double(1), title: Self.string(row, 2),
                   pages: Int(row.integer(3)), hash: Self.string(row, 4))
@@ -273,18 +280,22 @@ extension ReportsIndex {
         seen.removeAll()
         return keys.compactMap { key -> Family? in
             guard let id = familyIDs[key], seen.insert(id).inserted, let familyKeys = groups[id] else { return nil }
-            let dates = familyKeys.compactMap { key in first[key].map { (key, $0.date) } }
-            guard let best = dates.filter({ live[$0.0] != nil }).max(by: { $0.1 < $1.1 }),
-                  let entry = live[best.0] else { return nil }
+            let entries = familyKeys.compactMap { key -> Entry? in
+                guard let earliest = first[key] else { return nil }
+                let item = live[key] ?? earliest
+                return Entry(path: item.path, date: earliest.date, title: item.title, pages: item.pages, hash: item.hash)
+            }.sorted { $0.date > $1.date }
+            let saved = entries.filter { snapshotURL($0.hash).map(Self.isFile) == true }
+            guard let entry = entries.first(where: { live[$0.key] != nil }) ?? saved.first else { return nil }
             let paths = Set(familyKeys.flatMap { copies[$0, default: []].map(\.path) }).sorted()
             let done = paths.compactMap { stateByPath[$0]?.1 }.max()
-            let opened = paths.compactMap { stateByPath[$0]?.0 }.max() ?? 0
-            let status = done.map { $0 >= best.1 } == true ? "done" : ((opened == 0 ? base : opened) < best.1 ? "unread" : "read")
-            let versionCount = familyKeys.filter { key in
-                live[key] != nil || snapshotURL(key).map { FileManager.default.fileExists(atPath: $0.path) } == true
-            }.count
-            return .init(id: id, current: entry, date: best.1, paths: paths, versions: versionCount,
-                         status: status, comments: paths.reduce(0) { $0 + countByPath[$1, default: 0] })
+            let latestOpened = paths.compactMap { stateByPath[$0]?.0 }.max() ?? 0
+            let opened = latestOpened == 0 ? base : latestOpened
+            let status = done.map { $0 >= entry.date } == true ? "done" : (opened < entry.date ? "unread" : "read")
+            let versionCount = entries.filter { live[$0.key] != nil || snapshotURL($0.hash).map(Self.isFile) == true }.count
+            return .init(id: id, current: entry, date: entry.date, paths: paths, versions: versionCount,
+                         entries: entries, opened: opened, done: done, status: status,
+                         comments: paths.reduce(0) { $0 + countByPath[$1, default: 0] })
         }.sorted { $0.date > $1.date }
     }
 

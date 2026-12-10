@@ -25,6 +25,23 @@ final class ReportsDocumentTests: XCTestCase {
         }
     }
 
+    func testOpenFamilyWithOnlyHistoricalPath() throws {
+        try ReportsFixture.withIndex { index, path in
+            let historical = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("report-v2.pdf").path
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "DELETE FROM docs")
+                try ReportsIndex.run(db, "INSERT INTO versions VALUES(?, 'ab1234', 1, 'Report', 1)", [.text(historical)])
+            }
+            let file = try XCTUnwrap(index.snapshotURL("ab1234"))
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+            let document = try index.resolveDocument(id: ReportsIndex.reportID(path: path))
+            XCTAssertEqual(document.reference.path, historical)
+            XCTAssertEqual(document.file, file)
+            XCTAssertTrue(document.snapshot)
+        }
+    }
+
     @MainActor
     func testMissingHTMLResourcesAreCountedOnceAndStayWithinRoot() throws {
         try ReportsFixture.withIndex { index, _ in

@@ -88,49 +88,48 @@ extension ReportsIndex {
         return "\(project)|\(subproject ?? "")|\(name)"
     }
 
-    func document(path: String, reference: ReportsDocument.Reference? = nil) throws -> ReportsDocument {
+    func document(path: String, reference: ReportsDocument.Reference? = nil, preferredFamily: String? = nil) throws -> ReportsDocument {
         try access { db in
-            let argument: [Value] = [.text(path)]
-            let readVersion: (borrowing Row) -> ReportsDocument.Version = {
-                .init(hash: Self.string($0, 0), date: $0.double(1), title: Self.string($0, 2))
-            }
-            let original = URL(fileURLWithPath: path)
-            let live = try Self.rows(db, "SELECT hash,mtime,title FROM docs WHERE path=? AND shown=1", argument, read: readVersion).first
-            let aliases = try Self.rows(db, """
-                SELECT path,hash FROM docs WHERE shown=1 ORDER BY mtime,length(path),path
-                """) { (Self.string($0, 0), Self.string($0, 1)) }
-            let canonicalPath = live.flatMap { version in
-                version.hash.isEmpty ? nil : aliases.first(where: { $0.1 == version.hash })?.0
-            } ?? path
-            let id = reference?.id ?? Self.reportID(path: canonicalPath)
-            var file = original
-            var snapshot = false
-            let version: ReportsDocument.Version
-            if let live, Self.isFile(original) {
-                version = live
-            } else {
-                let history = try Self.rows(db, "SELECT hash,mtime,title FROM versions WHERE path=? ORDER BY mtime DESC",
-                                            argument, read: readVersion)
-                guard let saved = history.first(where: { if let url = snapshotURL($0.hash) { Self.isFile(url) } else { false } }),
-                      let url = snapshotURL(saved.hash) else { throw Failure.notFound }
-                file = url
-                snapshot = true
-                version = saved
-            }
-            let historyPaths = try Self.rows(db, "SELECT path,hash FROM versions") {
+            try document(path: path, reference: reference, preferredFamily: preferredFamily, db: db)
+        }
+    }
+
+    func document(path: String, reference: ReportsDocument.Reference?, preferredFamily: String? = nil,
+                  db: borrowing Connection) throws -> ReportsDocument {
+            guard let family = try families(db).first(where: {
+                if let id = reference?.id ?? preferredFamily { return $0.id == id }
+                return $0.paths.contains(path)
+            }) else { throw reference == nil ? Failure.notFound : Failure.conflict }
+            let live = try Self.rows(db, "SELECT path,hash FROM docs WHERE shown=1") {
                 (Self.string($0, 0), Self.string($0, 1))
             }
-            let indexedPaths = aliases + historyPaths
-            let family = indexedPaths.filter { Self.reportID(path: $0.0) == id }
-            let hashes = Set(family.map(\.1).filter { !$0.isEmpty })
-            let paths = Set(family.map(\.0) + indexedPaths.filter { hashes.contains($0.1) }.map(\.0) + [path])
-            let marks = paths.map { _ in "?" }.joined(separator: ",")
-            let arguments = paths.map(Value.text)
-            let state = try Self.rows(db, "SELECT MAX(opened),MAX(done) FROM state WHERE path IN (\(marks))", arguments) { row in
-                (row.double(0), row.double(1))
-            }.first ?? (0, 0)
-            let baseline = UserDefaults(suiteName: "local.reports.viewer")?.double(forKey: "baseline") ?? 0
-            let status = state.1 >= version.date ? "done" : ((state.0 == 0 ? baseline : state.0) < version.date ? "unread" : "read")
+            let entries: [Entry]
+            if let reference {
+                entries = family.entries.filter { $0.hash == reference.version && (!$0.hash.isEmpty || $0.path == reference.path) }
+            } else {
+                let key = live.first(where: { $0.0 == path })?.1
+                let preferred = family.entries.first { $0.hash == key && (!$0.hash.isEmpty || $0.path == path) }
+                entries = (preferred.map { [$0] } ?? []) + family.entries.filter { $0 != preferred }
+            }
+            let selection = entries.compactMap { entry -> (Entry, URL, Bool)? in
+                let candidates = [path, entry.path] + family.paths
+                for candidate in candidates where live.contains(where: {
+                    $0.0 == candidate && $0.1 == entry.hash && (!entry.hash.isEmpty || candidate == entry.path)
+                }) {
+                    let file = URL(fileURLWithPath: candidate)
+                    if Self.isFile(file) { return (entry, file, false) }
+                }
+                if let file = snapshotURL(entry.hash), Self.isFile(file) { return (entry, file, true) }
+                return nil
+            }.first
+            guard let (entry, file, snapshot) = selection else {
+                throw reference == nil ? Failure.notFound : Failure.conflict
+            }
+            let version = ReportsDocument.Version(hash: entry.hash, date: entry.date, title: entry.title)
+            let id = family.id
+            let status = family.status(at: entry.date)
+            let marks = family.paths.map { _ in "?" }.joined(separator: ",")
+            let arguments = family.paths.map(Value.text)
             let comments = try Self.rows(db, "SELECT body FROM comments WHERE path IN (\(marks)) ORDER BY created,id", arguments) {
                 Self.string($0, 0)
             }
@@ -140,9 +139,8 @@ extension ReportsIndex {
                 return Self.string(row, 2) == "bundle" ? "https://share.neuralune.com/p/\(token)/index.html"
                     : "https://share.neuralune.com/v#\(token).\(Self.string(row, 1))"
             }.first
-            return .init(reference: .init(id: id, path: path, version: version.hash), version: version,
+            return .init(reference: .init(id: id, path: reference?.path ?? (snapshot ? entry.path : file.path), version: version.hash), version: version,
                          file: file, snapshot: snapshot, status: status, comments: comments, share: share)
-        }
     }
 
     func snapshotURL(_ hash: String) -> URL? {
