@@ -45,15 +45,11 @@ function stripNativeStringsPlugin(): Plugin {
 		name: "strip-native-strings",
 		enforce: "pre",
 		load(id) {
-			if (id.endsWith("/i18n/locales/en.json?import-copy")) {
-				const { onboarding } = JSON.parse(readFileSync(id.slice(0, -"?import-copy".length), "utf8"));
-				const { title, count, ...copy } = onboarding.import;
-				return `export default ${JSON.stringify(copy)}`;
-			}
 			if (!id.endsWith("/i18n/locales/en.json?raw")) return null;
-			const { whatsNew, agents, settings } = JSON.parse(readFileSync(id.slice(0, -4), "utf8"));
+			const { whatsNew, agents, settings, onboarding } = JSON.parse(readFileSync(id.slice(0, -4), "utf8"));
 			delete whatsNew.releases;
-			return `export default ${JSON.stringify(JSON.stringify({ whatsNew, agents, settings }))}`;
+			const { title: _title, count: _count, ...importCopy } = onboarding.import;
+			return `export default ${JSON.stringify(JSON.stringify({ whatsNew, agents, settings, onboarding: { import: importCopy } }))}`;
 		},
 		transform(code, id) {
 			if (!/\/i18n\/locales\/[^/]+\.json$/.test(id)) return null;
