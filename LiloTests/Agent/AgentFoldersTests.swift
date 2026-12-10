@@ -663,6 +663,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         let range = try XCTUnwrap(first.text.range(of: #"ref_[0-9]+"#, options: .regularExpression))
         let oldRef = String(first.text[range])
         let previous = try engine(forTab: tab)
+        _ = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank")))
         window.tabManager.discardEngines([id])
         XCTAssertNil(context.browserState.liveEngine(forTab: id))
 
