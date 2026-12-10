@@ -158,6 +158,23 @@ final class BrowserStateStore {
         spaces[id] = tokenPreservingNormalizedSnapshot(snapshot, spaceId: id)
     }
 
+    func restoreJanisStructures(_ states: [(spaceId: UUID, state: SpaceTabState)]) -> [BrowserSpaceChange] {
+        let oldFolders = Dictionary(uniqueKeysWithValues: states.map { entry in
+            (entry.spaceId, structuralProjection(forSpace: entry.spaceId)?.folders ?? [])
+        })
+        for entry in states {
+            guard var snapshot = space(id: entry.spaceId) else { continue }
+            snapshot.spaceTab = SpaceTab(spaceId: entry.spaceId, state: entry.state)
+            storeSpace(id: entry.spaceId, snapshot: snapshot)
+        }
+        return states.compactMap { entry in
+            guard let change = browserSpaceChange(spaceId: entry.spaceId) else { return nil }
+            let old = oldFolders[entry.spaceId] ?? []
+            onFoldersChanged?(entry.spaceId, old, change.projection.folders)
+            return change
+        }
+    }
+
     func storeActiveSpace(id: UUID, snapshot: SpaceSnapshot) {
         visibleSpaceIds.insert(id)
         storeSpace(id: id, snapshot: snapshot)

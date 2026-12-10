@@ -9,6 +9,7 @@ extension AgentControl {
         var archives: [TabArchive.Entry] = []
         var touched: Set<UUID> = []
         var result: [String: String] = [:]
+        var previous: [UUID: SpaceTabState] = [:]
         var checks: [() -> Bool] = []
 
         func include(_ space: Space, from live: BrowserStateStore) throws {
@@ -20,6 +21,7 @@ extension AgentControl {
                 guard let snapshot = live.space(id: space.id) else {
                     throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
                 }
+                previous[space.id] = snapshot.spaceTab.state
                 staged.storeSpace(id: space.id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
             }
         }
@@ -64,6 +66,7 @@ extension AgentControl {
         do {
             try await coordinator.persistStructureBatch(
                 id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
+                previous: plan.previous,
                 prepare: {
                     guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                         throw AgentToolError("Agent actions are stopped", code: "needs_user")
@@ -91,6 +94,146 @@ extension AgentControl {
         }
         plan.result["batchId"] = batchId.uuidString
         return plan.result
+    }
+
+    func janisUndoBatch(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+        guard let context, let manager = context.spaceManager, let dbManager = context.dbManager,
+              let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
+        guard let rawId = arguments["batchId"] as? String, let id = UUID(uuidString: rawId) else {
+            throw Self.janisStructureConflict
+        }
+        let visible = janisVisibleSpaces(session).map { $0.0 }.filter { !$0.isPrivate }
+        let owner = session.id.uuidString
+        do {
+            for profileId in Set(visible.map(\.profileId)) {
+                let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
+                guard let record = try store.undoRecord(id: id, owner: owner) else { continue }
+                let spaceIds = Set(record.states.map(\.spaceId))
+                guard spaceIds.isSubset(of: Set(visible.map(\.id))) else { throw Self.janisStructureConflict }
+                let expected = try coordinator.structureRevisions(for: spaceIds, inProfile: profileId)
+                let batchId = UUID()
+                let previous = Dictionary(uniqueKeysWithValues: record.states.compactMap { entry in
+                    context.browserState.spaceTabState(forSpace: entry.spaceId).map { (entry.spaceId, $0) }
+                })
+                var restored: [(spaceId: UUID, state: SpaceTabState)] = []
+                try await coordinator.persistStructureBatch(
+                    id: batchId, owner: owner, expected: expected, inProfile: profileId,
+                    previous: previous, undo: record,
+                    prepare: {
+                        guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                            throw AgentToolError("Agent actions are stopped", code: "needs_user")
+                        }
+                        guard spaceIds.isSubset(of: Set(self.janisVisibleSpaces(session).map { $0.0.id })) else {
+                            throw Self.janisStructureConflict
+                        }
+                        restored = try record.states.map { entry in
+                            guard var current = context.browserState.spaceTabState(forSpace: entry.spaceId) else {
+                                throw Self.janisStructureConflict
+                            }
+                            current.tree = try Self.janisUndoTree(before: entry.before.tree, after: entry.after.tree, current: current.tree)
+                            let original = SpaceTab(spaceId: entry.spaceId, state: entry.before)
+                            for tabId in original.index.tabIds {
+                                if let owner = context.browserState.owningSpaceId(forTab: tabId), !spaceIds.contains(owner),
+                                   SpaceTab(spaceId: entry.spaceId, state: current).index.tabIds.contains(tabId) {
+                                    throw Self.janisStructureConflict
+                                }
+                            }
+                            if current.activeTabId == entry.after.activeTabId {
+                                current.activeTabId = entry.before.activeTabId
+                                current.activationHistory = entry.before.activationHistory
+                            }
+                            return (entry.spaceId, SpaceTabStateRepair.repaired(current))
+                        }
+                        return restored
+                    },
+                    publish: {
+                        if !record.archiveIds.isEmpty { context.deliverJanisArchives(profileId: profileId) }
+                        for entry in restored {
+                            guard let destination = manager.space(with: entry.spaceId) else { continue }
+                            for tabId in SpaceTab(spaceId: entry.spaceId, state: entry.state).index.tabIds {
+                                guard let sourceId = context.browserState.owningSpaceId(forTab: tabId), sourceId != entry.spaceId,
+                                      let source = manager.space(with: sourceId) else { continue }
+                                Self.janisPublishMove(tabId: tabId, from: source, to: destination, context: context,
+                                                      commander: commander, coordinator: coordinator, manager: manager)
+                            }
+                        }
+                        let changes = context.browserState.restoreJanisStructures(restored)
+                        guard let first = changes.first else { return }
+                        let change = BrowserChangeSet(spaceId: first.spaceId, stateChanges: changes)
+                        commander.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
+                        commander.emitBrowserChangeToAllWindows(change)
+                        context.agentControl.refreshControlledTabs()
+                    }
+                )
+                return ["batchId": batchId.uuidString]
+            }
+        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
+            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
+        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
+                SessionPersistenceCoordinator.StructureReservationError.unavailableSpace,
+                SpaceTabStateStore.StructureWriteError.staleSpace,
+                SpaceTabStateStore.StructureWriteError.undoConflict {
+            throw Self.janisStructureConflict
+        }
+        throw Self.janisStructureConflict
+    }
+
+    private static func janisUndoTree(before: StoredSidebarTree, after: StoredSidebarTree,
+                                      current: StoredSidebarTree) throws -> StoredSidebarTree {
+        try StoredSidebarTree(
+            pinned: janisUndoNodes(before.pinned, after.pinned, current.pinned),
+            unpinned: janisUndoNodes(before.unpinned, after.unpinned, current.unpinned),
+            bookmarked: janisUndoNodes(before.bookmarked, after.bookmarked, current.bookmarked)
+        )
+    }
+
+    private static func janisUndoNodes(_ before: [StoredSidebarNode], _ after: [StoredSidebarNode],
+                                       _ current: [StoredSidebarNode]) throws -> [StoredSidebarNode] {
+        if before == after { return current }
+        let beforeIds = before.map(\.id)
+        let afterIds = after.map(\.id)
+        let currentIds = current.map(\.id)
+        let beforeById = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
+        let afterById = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
+        let currentById = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        let restoresOrder = beforeIds != afterIds
+        if restoresOrder {
+            guard currentIds == afterIds else { throw janisStructureConflict }
+            for node in current where beforeById[node.id] == nil {
+                guard node == afterById[node.id] else { throw janisStructureConflict }
+            }
+        }
+        let changed = after.filter { beforeById[$0.id] != $0 }
+        if changed.contains(where: { currentById[$0.id] == nil }) { throw janisStructureConflict }
+        return try (restoresOrder ? before : current).map { node in
+            guard let prior = beforeById[node.id] else { return node }
+            guard let saved = afterById[node.id], var live = currentById[node.id] else { return prior }
+            if case let .folder(oldFolder) = prior, case var .folder(newFolder) = saved, case var .folder(liveFolder) = live {
+                var oldFolder = oldFolder
+                let children = try janisUndoNodes(oldFolder.children, newFolder.children, liveFolder.children)
+                let isUnlocked = liveFolder.isUnlocked
+                oldFolder.children = []
+                newFolder.children = []
+                liveFolder.children = []
+                oldFolder.isUnlocked = false
+                newFolder.isUnlocked = false
+                liveFolder.isUnlocked = false
+                if oldFolder != newFolder {
+                    guard newFolder == liveFolder else { throw janisStructureConflict }
+                    liveFolder = oldFolder
+                }
+                liveFolder.isUnlocked = isUnlocked
+                liveFolder.children = children
+                return .folder(liveFolder)
+            }
+            if prior != saved || (restoresOrder && beforeIds.firstIndex(of: node.id) != afterIds.firstIndex(of: node.id)) {
+                guard live == saved else { throw janisStructureConflict }
+                live = prior
+            }
+            return live
+        }
     }
 
     static var janisStructureConflict: AgentToolError {
@@ -162,26 +305,34 @@ extension AgentControl {
         plan.publications.append {
             for ((source, tab), placement) in zip(targets, placements) {
                 if source.id != spaceId {
-                    if let host = context.windows.windows(showing: source.id).first {
-                        try? host.moveReservedItem(.tab, id: tab.id, from: source, to: destination,
-                                                  coordinator: coordinator, spaceManager: manager, committed: true)
-                    } else if let snapshot = context.browserState.space(id: source.id) {
-                        let change = try? context.browserState.mutate(.moveTabToSpace(
-                            tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true
-                        ))
-                        context.browserState.transferTabRuntime(
-                            tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId,
-                            engine: snapshot.engines[tab.id], interactionState: snapshot.interactionStates[tab.id],
-                            restoringStartedAt: snapshot.restoringTabIds[tab.id], tabAdapter: snapshot.tabAdapters[tab.id]
-                        )
-                        if let change {
-                            commander.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
-                            commander.emitBrowserChangeToAllWindows(change)
-                        }
-                    }
+                    Self.janisPublishMove(tabId: tab.id, from: source, to: destination, context: context,
+                                          commander: commander, coordinator: coordinator, manager: manager)
                 }
                 let host = context.windows.windows(showing: spaceId).first ?? commander
                 _ = try? host.applyBrowserCommand(placement, structureCommitted: true)
+            }
+        }
+    }
+
+    private static func janisPublishMove(tabId: UUID, from source: Space, to destination: Space,
+                                         context: BrowserContext, commander: MainWindowController,
+                                         coordinator: SessionPersistenceCoordinator, manager: SpaceManager) {
+        let spaceId = destination.id
+        if let host = context.windows.windows(showing: source.id).first {
+            try? host.moveReservedItem(.tab, id: tabId, from: source, to: destination,
+                                      coordinator: coordinator, spaceManager: manager, committed: true)
+        } else if let snapshot = context.browserState.space(id: source.id) {
+            let change = try? context.browserState.mutate(.moveTabToSpace(
+                tabId: tabId, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true
+            ))
+            context.browserState.transferTabRuntime(
+                tabId: tabId, sourceSpaceId: source.id, targetSpaceId: spaceId,
+                engine: snapshot.engines[tabId], interactionState: snapshot.interactionStates[tabId],
+                restoringStartedAt: snapshot.restoringTabIds[tabId], tabAdapter: snapshot.tabAdapters[tabId]
+            )
+            if let change {
+                commander.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
+                commander.emitBrowserChangeToAllWindows(change)
             }
         }
     }

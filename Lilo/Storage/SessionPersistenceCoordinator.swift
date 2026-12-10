@@ -71,6 +71,7 @@ final class SessionPersistenceCoordinator {
     // change only after this method has committed, while the reservation is still held.
     func persistStructureBatch(
         id: UUID, owner: String, expected: [UUID: StructureRevision], inProfile profileId: UUID,
+        previous: [UUID: SpaceTabState] = [:], undo: SpaceTabStateStore.UndoRecord? = nil,
         prepare: () throws -> [(spaceId: UUID, state: SpaceTabState)],
         archives: () -> [TabArchive.Entry] = { [] },
         publish: () -> Void
@@ -85,7 +86,10 @@ final class SessionPersistenceCoordinator {
                 guard revision.live == structureKey(spaceId) else { throw StructureReservationError.staleSpace(spaceId) }
             }
             let states = try prepare()
-            let batch = SpaceTabStateStore.StructureBatch(id: id, owner: owner, revisions: expected.mapValues(\.committed), archives: archives())
+            let batch = SpaceTabStateStore.StructureBatch(
+                id: id, owner: owner, revisions: expected.mapValues(\.committed),
+                archives: archives(), previous: previous, undo: undo
+            )
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)
             } else {

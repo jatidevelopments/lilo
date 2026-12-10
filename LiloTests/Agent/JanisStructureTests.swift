@@ -103,6 +103,47 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
+    func testUndoRejectsDifferentConnectionAndRestoresArchiveBatch() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        let other = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        _ = await other.initialize(name: "Codex")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#undo"), activate: false))
+        let archived = await client.callTool("tabs_archive", ["tabIds": [control.number(for: tab.id)]])
+        XCTAssertFalse(archived.isError, archived.text)
+        let batchId = try structureBatchID(archived.text)
+        let denied = await other.callTool("batch_undo", ["batchId": batchId])
+        XCTAssertEqual(denied.meta["lilo/errorCode"] as? String, "conflict")
+        let undone = await client.callTool("batch_undo", ["batchId": batchId])
+        XCTAssertFalse(undone.isError, undone.text)
+        XCTAssertEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
+        XCTAssertFalse(context.tabArchive.entries.contains { $0.url == tab.url })
+        let repeated = await client.callTool("batch_undo", ["batchId": batchId])
+        XCTAssertEqual(repeated.meta["lilo/errorCode"] as? String, "conflict")
+    }
+
+    func testUndoReportsConflictAfterFolderChanges() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let created = await client.callTool("folder_create", ["spaceId": space.id.uuidString, "name": "Before"])
+        XCTAssertFalse(created.isError, created.text)
+        let batchId = try structureBatchID(created.text)
+        let folder = try XCTUnwrap(context.browserState.structuralProjection(forSpace: space.id)?.folders.first { $0.name == "Before" })
+        let renamed = await client.callTool("folder_rename", [
+            "spaceId": space.id.uuidString, "folderId": folder.id.uuidString, "name": "After"
+        ])
+        XCTAssertFalse(renamed.isError, renamed.text)
+        let undone = await client.callTool("batch_undo", ["batchId": batchId])
+        XCTAssertEqual(undone.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertEqual(undone.meta["lilo/nextStep"] as? String, "Load the current tab list.".localized)
+        XCTAssertEqual(context.browserState.space(id: space.id)?.spaceTab.folder(id: folder.id)?.name, "After")
+    }
+
+    private func structureBatchID(_ text: String) throws -> String {
+        let result = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String]
+        return try XCTUnwrap(result?["batchId"])
+    }
+
     func testTabsArchiveRejectsMissingTabAndPublishesCommittedArchive() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")

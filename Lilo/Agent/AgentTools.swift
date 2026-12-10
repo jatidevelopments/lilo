@@ -18,6 +18,9 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("batch_undo", "Undo a structure batch from this connection.", [
+            "batchId": prop("string", "The committed batch ID.")
+        ], required: ["batchId"]),
         tool("structure_batch", "Apply an ordered batch of tab and folder operations within one profile.", [
             "steps": ["type": "array", "items": ["type": "object", "properties": [
                 "name": ["type": "string", "enum": ["tabs_move", "folder_create", "folder_rename", "folder_delete",
@@ -270,6 +273,8 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "batch_undo":
+            return [.text(json(try await control.janisUndoBatch(arguments, session: session)))]
         case "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "tabs_archive", "tabs_close", "tabs_move",
              "structure_batch":
             return [.text(json(try await control.janisStructure(name, arguments, session: session)))]

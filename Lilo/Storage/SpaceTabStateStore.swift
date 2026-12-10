@@ -83,11 +83,43 @@ struct SpaceTabStateStore: Sendable {
         let owner: String
         let revisions: [UUID: Int64]
         var archives: [TabArchive.Entry] = []
+        var previous: [UUID: SpaceTabState] = [:]
+        var undo: UndoRecord?
     }
 
     enum StructureWriteError: Error, Equatable {
         case staleSpace(UUID)
         case mismatchedSpaces
+        case undoConflict
+    }
+
+    struct UndoRecord: Sendable {
+        let id: UUID
+        let states: [(spaceId: UUID, before: SpaceTabState, after: SpaceTabState)]
+        let archiveIds: [UUID]
+    }
+
+    func undoRecord(id: UUID, owner: String) throws -> UndoRecord? {
+        try dbPool.read { db in
+            guard let batch = try Row.fetchOne(db, sql: """
+                SELECT archiveIds FROM janisStructureBatches WHERE id = ? AND owner = ? AND undone = 0
+                """, arguments: [id.uuidString, owner]) else { return nil }
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT spaceId, previousState, committedState FROM janisStructureBatchSpaces WHERE batchId = ?
+                """, arguments: [id.uuidString])
+            let states = try rows.map { row in
+                let rawId: String = row["spaceId"]
+                guard let spaceId = UUID(uuidString: rawId),
+                      let before: Data = row["previousState"], let after: Data = row["committedState"] else {
+                    throw StructureWriteError.undoConflict
+                }
+                return (spaceId, try SpaceTabStateCodec.decode(before), try SpaceTabStateCodec.decode(after))
+            }
+            guard !states.isEmpty else { throw StructureWriteError.undoConflict }
+            let archiveIds: Data? = batch["archiveIds"]
+            return UndoRecord(id: id, states: states,
+                              archiveIds: try archiveIds.map { try JSONDecoder().decode([UUID].self, from: $0) } ?? [])
+        }
     }
 
     func structureRevisions(for spaceIds: Set<UUID>) throws -> [UUID: Int64] {
@@ -110,9 +142,14 @@ struct SpaceTabStateStore: Sendable {
             // If resetting fails, the connection stays in the safer (slower) mode.
             defer { try? db.execute(sql: "PRAGMA synchronous = \(previousMode)") }
             try db.inTransaction {
+                if let undo = batch.undo {
+                    try db.execute(sql: "UPDATE janisStructureBatches SET undone = 1 WHERE id = ? AND owner = ? AND undone = 0",
+                                   arguments: [undo.id.uuidString, batch.owner])
+                    guard db.changesCount == 1 else { throw StructureWriteError.undoConflict }
+                }
                 try db.execute(
-                    sql: "INSERT INTO janisStructureBatches (id, owner, committedAt) VALUES (?, ?, ?)",
-                    arguments: [batch.id.uuidString, batch.owner, Date()]
+                    sql: "INSERT INTO janisStructureBatches (id, owner, committedAt, archiveIds, undone) VALUES (?, ?, ?, ?, ?)",
+                    arguments: [batch.id.uuidString, batch.owner, Date(), try JSONEncoder().encode(batch.archives.map(\.id)), batch.undo != nil]
                 )
                 for entry in ordered {
                     let revision = try Self.structureRevision(on: db, spaceId: entry.spaceId)
@@ -121,33 +158,48 @@ struct SpaceTabStateStore: Sendable {
                     }
                     try db.execute(
                         sql: """
-                        INSERT INTO janisStructureBatchSpaces (batchId, spaceId, previousState, previousRevision)
-                        VALUES (?, ?, (SELECT state FROM spaceTabStates WHERE spaceId = ?), ?)
+                        INSERT INTO janisStructureBatchSpaces (batchId, spaceId, previousState, previousRevision, committedState)
+                        VALUES (?, ?, COALESCE(?, (SELECT state FROM spaceTabStates WHERE spaceId = ?)), ?, ?)
                         """,
-                        arguments: [batch.id.uuidString, entry.spaceId.uuidString, entry.spaceId.uuidString, revision]
+                        arguments: [batch.id.uuidString, entry.spaceId.uuidString,
+                                    try batch.previous[entry.spaceId].map { try SpaceTabStateCodec.encode($0) },
+                                    entry.spaceId.uuidString, revision, try SpaceTabStateCodec.encode(entry.state)]
                     )
                 }
                 if !batch.archives.isEmpty {
                     try db.execute(sql: "INSERT INTO janisPendingArchives (payload) VALUES (?)",
                                    arguments: [try JSONEncoder().encode(batch.archives)])
                 }
+                if let undo = batch.undo, !undo.archiveIds.isEmpty {
+                    try db.execute(sql: "INSERT INTO janisPendingArchives (payload, removals) VALUES (?, ?)",
+                                   arguments: [try JSONEncoder().encode([TabArchive.Entry]()), try JSONEncoder().encode(undo.archiveIds)])
+                }
                 try Self.writeManyOn(db: db, states: ordered)
+                for entry in ordered {
+                    guard try Self.structureRevision(on: db, spaceId: entry.spaceId) == batch.revisions[entry.spaceId] else { continue }
+                    try db.execute(sql: """
+                        INSERT INTO janisStructureRevisions (spaceId, revision) VALUES (?, 1)
+                        ON CONFLICT(spaceId) DO UPDATE SET revision = revision + 1
+                        """, arguments: [entry.spaceId.uuidString])
+                }
                 return .commit
             }
         }
     }
 
-    func deliverPendingArchives(_ deliver: ([TabArchive.Entry]) throws -> Void) throws {
+    func deliverPendingArchives(_ deliver: ([TabArchive.Entry], Set<UUID>) throws -> Void) throws {
         let pending = try dbPool.read { db in
-            try Row.fetchAll(db, sql: "SELECT sequence, payload FROM janisPendingArchives ORDER BY sequence")
+            try Row.fetchAll(db, sql: "SELECT sequence, payload, removals FROM janisPendingArchives ORDER BY sequence")
                 .map { row in
                     let sequence: Int64 = row["sequence"]
                     let payload: Data = row["payload"]
-                    return (sequence, try JSONDecoder().decode([TabArchive.Entry].self, from: payload))
+                    let removals: Data? = row["removals"]
+                    let ids = try removals.map { try JSONDecoder().decode(Set<UUID>.self, from: $0) } ?? []
+                    return (sequence, try JSONDecoder().decode([TabArchive.Entry].self, from: payload), ids)
                 }
         }
-        for (sequence, entries) in pending {
-            try deliver(entries)
+        for (sequence, entries, removals) in pending {
+            try deliver(entries, removals)
             try dbPool.write { db in
                 try db.execute(sql: "DELETE FROM janisPendingArchives WHERE sequence = ?", arguments: [sequence])
             }

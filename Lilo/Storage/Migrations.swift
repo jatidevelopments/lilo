@@ -354,6 +354,15 @@ enum Migrations {
                 """)
         }
 
+        migrator.registerMigration("janis-structure-undo") { db in
+            try db.execute(sql: """
+                ALTER TABLE janisStructureBatches ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE janisStructureBatches ADD COLUMN archiveIds BLOB;
+                ALTER TABLE janisStructureBatchSpaces ADD COLUMN committedState BLOB;
+                ALTER TABLE janisPendingArchives ADD COLUMN removals BLOB;
+                """)
+        }
+
         try migrator.migrate(db)
     }
 }

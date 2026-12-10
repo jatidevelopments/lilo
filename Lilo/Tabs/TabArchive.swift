@@ -96,8 +96,9 @@ extension BrowserContext {
         guard let dbManager else { return }
         do {
             let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
-            try store.deliverPendingArchives { entries in
+            try store.deliverPendingArchives { entries, removals in
                 var archive = tabArchive
+                _ = archive.remove(removals)
                 let expiry = Date().addingTimeInterval(-TabArchive.maxAge)
                 for entry in entries where entry.archivedAt > expiry
                     && spaceManager?.space(with: entry.spaceId)?.isPrivate == false
