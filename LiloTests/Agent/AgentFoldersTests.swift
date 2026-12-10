@@ -659,6 +659,9 @@ final class AgentFoldersTests: AgentToolTestCase {
         let tab = try await agentTab(showing: "<button>Read after wake</button>")
         let id = try tabId(of: tab)
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
+        let first = await client.callTool("read_page", ["tabId": tab])
+        let range = try XCTUnwrap(first.text.range(of: #"ref_[0-9]+"#, options: .regularExpression))
+        let oldRef = String(first.text[range])
         let previous = try engine(forTab: tab)
         window.tabManager.discardEngines([id])
         XCTAssertNil(context.browserState.liveEngine(forTab: id))
@@ -667,6 +670,8 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertFalse(reply.isError, reply.text)
         XCTAssertTrue(reply.text.contains("Read after wake"))
         XCTAssertFalse(try engine(forTab: tab) === previous)
+        let stale = await client.callTool("read_page", ["tabId": tab, "ref_id": oldRef])
+        XCTAssertEqual(stale.meta["lilo/errorCode"] as? String, "conflict")
     }
 
     func testATabWhoseEngineWasReplacedStaysTheAgents() async throws {

@@ -74,7 +74,8 @@ final class WKBackend: NSObject {
                     } else {
                         let continuation = self.agentDownloads.removeValue(forKey: download)
                         download.delegate = nil
-                        download.cancel { _ in continuation?.resume(throwing: cancelled) }
+                        _ = await download.cancel()
+                        continuation?.resume(throwing: cancelled)
                     }
                 }
             }
