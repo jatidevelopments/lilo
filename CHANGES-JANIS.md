@@ -149,6 +149,8 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 
 ## Phase 2 · Ordnen-Werkzeuge (R-A2)
 
+- `tabs_archive` speichert Archiveinträge und Tab-Entfernung in derselben Profiltransaktion. Das Journal liefert die Einträge an das bestehende JSON-Archiv und wiederholt ausstehende Lieferungen beim Start anhand der Eintrags-ID.
+
 - `tabs_move` speichert Quell- und Ziel-Spaces desselben Profils in einer Transaktion und verwendet die native Tab-Verschiebung.
 - `space_create` entfällt: Die Koordination erfasst Tab-Zustände in der Profildatenbank, während Space-Metadaten separat gespeichert werden.
 - `folder_create`, `folder_rename` und `folder_delete` verwenden die nativen Ordnerbefehle mit transaktionaler Speicherung. Löschen setzt einen leeren Ordner voraus.

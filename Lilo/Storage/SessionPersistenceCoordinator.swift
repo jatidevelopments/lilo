@@ -72,6 +72,7 @@ final class SessionPersistenceCoordinator {
     func persistStructureBatch(
         id: UUID, owner: String, expected: [UUID: StructureRevision], inProfile profileId: UUID,
         prepare: () throws -> [(spaceId: UUID, state: SpaceTabState)],
+        archives: () -> [TabArchive.Entry] = { [] },
         publish: () -> Void
     ) async throws {
         try await waitForSidebarDrag()
@@ -84,7 +85,7 @@ final class SessionPersistenceCoordinator {
                 guard revision.live == structureKey(spaceId) else { throw StructureReservationError.staleSpace(spaceId) }
             }
             let states = try prepare()
-            let batch = SpaceTabStateStore.StructureBatch(id: id, owner: owner, revisions: expected.mapValues(\.committed))
+            let batch = SpaceTabStateStore.StructureBatch(id: id, owner: owner, revisions: expected.mapValues(\.committed), archives: archives())
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)
             } else {

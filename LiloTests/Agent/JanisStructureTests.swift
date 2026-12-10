@@ -86,6 +86,20 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
     }
 
+    func testTabsArchiveRejectsMissingTabAndPublishesCommittedArchive() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#archive"), activate: false))
+        let number = control.number(for: tab.id)
+        let rejected = await client.callTool("tabs_archive", ["tabIds": [number, Int.max]])
+        XCTAssertTrue(rejected.isError)
+        XCTAssertFalse(context.tabArchive.entries.contains { $0.url == tab.url })
+        let archived = await client.callTool("tabs_archive", ["tabIds": [number]])
+        XCTAssertFalse(archived.isError, archived.text)
+        XCTAssertTrue(context.tabArchive.entries.contains { $0.url == tab.url })
+        XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
+    }
+
     func testTabsDedupeIgnoresFragmentsAndPreservesPinnedTabs() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")

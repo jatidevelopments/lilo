@@ -18,6 +18,9 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("tabs_archive", "Archive tabs within one profile.", [
+            "tabIds": ["type": "array", "items": ["type": "integer"]]
+        ], required: ["tabIds"]),
         tool("tabs_close", "Close tabs within one profile.", [
             "tabIds": ["type": "array", "items": ["type": "integer"]]
         ], required: ["tabIds"]),
@@ -264,6 +267,8 @@ enum AgentTools {
             return [.text(json(try await control.janisFolderChange(name, arguments, session: session)))]
         case "tabs_dedupe":
             return [.text(json(try await control.janisDedupeTabs(arguments, session: session)))]
+        case "tabs_archive":
+            return [.text(json(try await control.janisCloseTabs(arguments, session: session, archive: true)))]
         case "tabs_close":
             return [.text(json(try await control.janisCloseTabs(arguments, session: session)))]
         case "tabs_move":

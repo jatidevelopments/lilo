@@ -230,7 +230,7 @@ extension AgentControl {
         return try await janisCloseTabs(["tabIds": duplicates.map { number(for: $0.id) }], session: session, dedupe: true)
     }
 
-    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession, dedupe: Bool = false) async throws -> [String: String] {
+    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession, dedupe: Bool = false, archive: Bool = false) async throws -> [String: String] {
         guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
         }
@@ -248,6 +248,7 @@ extension AgentControl {
         let spaceIds = Set(targets.map { $0.0.id })
         let expected = try coordinator.structureRevisions(for: spaceIds, inProfile: profileId)
         let batchId = UUID()
+        var entries: [TabArchive.Entry] = []
         do {
             try await coordinator.persistStructureBatch(
                 id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
@@ -267,11 +268,21 @@ extension AgentControl {
                             throw AgentToolError("The tab list changed".localized, code: "conflict",
                                                  nextStep: "Load the current tab list.".localized)
                         }
+                        if archive {
+                            guard let url = tab.url, !tab.isClosed, !tab.isPinned, !tab.isBookmarked,
+                                  !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id)) else {
+                                throw AgentToolError("The tab list changed".localized, code: "conflict",
+                                                     nextStep: "Load the current tab list.".localized)
+                            }
+                            entries.append(.init(spaceId: space.id, url: url, title: tab.title))
+                        }
                         try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
                     }
                     return staged.persistableSpaceTabStates()
                 },
+                archives: { entries },
                 publish: {
+                    if archive { context.deliverJanisArchives(profileId: profileId) }
                     for (space, tab) in targets {
                         if let host = context.windows.windows(showing: space.id).first {
                             host.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false, structureCommitted: true)

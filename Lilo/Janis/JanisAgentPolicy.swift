@@ -18,7 +18,7 @@ enum JanisAgentPolicy {
         "cookies": .input, "network_mock": .input, "emulate": .input, "performance": .input,
         "run": .input, "browser_batch": .input, "flow_start": .input, "flow_save": .input, "flow_run": .input,
         "folder_create": .structure, "folder_rename": .structure, "folder_delete": .structure,
-        "tabs_dedupe": .structure, "tabs_close": .structure, "tabs_move": .structure, "tabs_create_mcp": .structure, "tabs_close_mcp": .structure, "switch_profile": .structure,
+        "tabs_archive": .structure, "tabs_dedupe": .structure, "tabs_close": .structure, "tabs_move": .structure, "tabs_create_mcp": .structure, "tabs_close_mcp": .structure, "switch_profile": .structure,
         "reset_profile": .structure, "select_browser": .structure, "switch_browser": .structure
     ]
 

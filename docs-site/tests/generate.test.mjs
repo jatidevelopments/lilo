@@ -68,7 +68,8 @@ test("every setting is listed once, in both locales", async () => {
 test("every tool is read with its parameters", () => {
   const declared = SOURCES.tools.reduce((count, file) => count + read(file).match(/^\s*(?:AgentTools\.)?tool\("/gmu).length, 0);
   assert.equal(Object.keys(byName).length, declared);
-  assert.equal(declared, 42);
+  assert.equal(declared, 43);
+  assert.deepEqual(byName.tabs_archive.required, ["tabIds"]);
   assert.deepEqual(byName.navigate.required, ["url", "tabId"]);
   assert.deepEqual(byName.read_page.properties.filter.enum, ["interactive", "all"]);
   assert.deepEqual(byName.browser_batch.properties.actions.items.required, ["name", "input"]);

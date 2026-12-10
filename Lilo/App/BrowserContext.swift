@@ -381,6 +381,9 @@ final class BrowserContext {
         spaceManager.delegate = self
         if !ProcessInfo.isRunningUnderXCTest { provisionJanisProfiles() }
         restoreTabArchive(bootstrap.tabArchive)
+        for profile in profileManager.profiles {
+            deliverJanisArchives(profileId: profile.id)
+        }
         // After the state above: the alert's modal loop runs queued work that reads it.
         reportMovedAsideDatabases()
         // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.

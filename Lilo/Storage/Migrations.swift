@@ -345,6 +345,15 @@ enum Migrations {
             }
         }
 
+        migrator.registerMigration("janis-structure-archive") { db in
+            try db.execute(sql: """
+                CREATE TABLE janisPendingArchives (
+                    sequence INTEGER PRIMARY KEY,
+                    payload BLOB NOT NULL
+                )
+                """)
+        }
+
         try migrator.migrate(db)
     }
 }

@@ -82,6 +82,7 @@ struct SpaceTabStateStore: Sendable {
         let id: UUID
         let owner: String
         let revisions: [UUID: Int64]
+        var archives: [TabArchive.Entry] = []
     }
 
     enum StructureWriteError: Error, Equatable {
@@ -126,8 +127,29 @@ struct SpaceTabStateStore: Sendable {
                         arguments: [batch.id.uuidString, entry.spaceId.uuidString, entry.spaceId.uuidString, revision]
                     )
                 }
+                if !batch.archives.isEmpty {
+                    try db.execute(sql: "INSERT INTO janisPendingArchives (payload) VALUES (?)",
+                                   arguments: [try JSONEncoder().encode(batch.archives)])
+                }
                 try Self.writeManyOn(db: db, states: ordered)
                 return .commit
+            }
+        }
+    }
+
+    func deliverPendingArchives(_ deliver: ([TabArchive.Entry]) throws -> Void) throws {
+        let pending = try dbPool.read { db in
+            try Row.fetchAll(db, sql: "SELECT sequence, payload FROM janisPendingArchives ORDER BY sequence")
+                .map { row in
+                    let sequence: Int64 = row["sequence"]
+                    let payload: Data = row["payload"]
+                    return (sequence, try JSONDecoder().decode([TabArchive.Entry].self, from: payload))
+                }
+        }
+        for (sequence, entries) in pending {
+            try deliver(entries)
+            try dbPool.write { db in
+                try db.execute(sql: "DELETE FROM janisPendingArchives WHERE sequence = ?", arguments: [sequence])
             }
         }
     }

@@ -90,6 +90,33 @@ extension BrowserContext {
         }
     }
 
+    // SQLite records delivery in the tab-removal transaction. Replay by entry ID if
+    // the process stopped after writing the archive but before acknowledging delivery.
+    func deliverJanisArchives(profileId: UUID) {
+        guard let dbManager else { return }
+        do {
+            let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
+            try store.deliverPendingArchives { entries in
+                var archive = tabArchive
+                let expiry = Date().addingTimeInterval(-TabArchive.maxAge)
+                for entry in entries where entry.archivedAt > expiry
+                    && spaceManager?.space(with: entry.spaceId)?.isPrivate == false
+                    && !archive.entries.contains(where: { $0.id == entry.id }) {
+                    archive.add(entry)
+                }
+                let persistent = archive.entries.filter { spaceManager?.space(with: $0.spaceId)?.isPrivate == false }
+                let url = Self.tabArchiveURL(appSupportDirectory)
+                try Self.tabArchiveQueue.sync {
+                    try JSONEncoder().encode(persistent).write(to: url, options: .atomic)
+                }
+                savedTabArchive = persistent
+                tabArchive = archive
+            }
+        } catch {
+            Self.logger.error("Janis archive delivery failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func restoreTabArchive(_ saved: [TabArchive.Entry]) {
         guard !saved.isEmpty else { return }
         savedTabArchive = saved
