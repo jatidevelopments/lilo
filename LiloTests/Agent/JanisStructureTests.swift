@@ -139,11 +139,15 @@ final class JanisStructureTests: AgentToolTestCase {
         let coordinator = try XCTUnwrap(context.sessionPersistenceCoordinator)
         let profileId = space.profileId
         let spaceId = space.id
+        // Let the initial navigation finish publishing its durable state before either plan is taken.
+        let engine = try XCTUnwrap(window.tabManager.activeEngineTab)
+        let loaded = await pollUntil { engine.hasCommittedContent && !engine.isLoading }
+        XCTAssertTrue(loaded)
         coordinator.setSidebarDragActive(true, in: window)
         defer { coordinator.setSidebarDragActive(false, in: window) }
-        let call: @Sendable (AgentTestClient, String) async -> (isError: Bool, code: String?, nextStep: String?) = { client, name in
+        let call: @Sendable (AgentTestClient, String) async -> (isError: Bool, code: String?, nextStep: String?, text: String) = { client, name in
             let reply = await client.callTool("folder_create", ["spaceId": spaceId.uuidString, "name": name])
-            return (reply.isError, reply.meta["lilo/errorCode"] as? String, reply.meta["lilo/nextStep"] as? String)
+            return (reply.isError, reply.meta["lilo/errorCode"] as? String, reply.meta["lilo/nextStep"] as? String, reply.text)
         }
         let firstCall = Task { await call(first, "First") }
         let secondCall = Task { await call(second, "Second") }
@@ -158,7 +162,7 @@ final class JanisStructureTests: AgentToolTestCase {
         let firstReply = await firstCall.value
         let secondReply = await secondCall.value
         let replies = [firstReply, secondReply]
-        XCTAssertEqual(replies.filter { !$0.isError }.count, 1)
+        XCTAssertEqual(replies.filter { !$0.isError }.count, 1, replies.map(\.text).joined(separator: "\n"))
         let rejected = try XCTUnwrap(replies.first { $0.isError })
         XCTAssertEqual(rejected.code, "conflict")
         XCTAssertEqual(rejected.nextStep, "Load the current tab list.".localized)
