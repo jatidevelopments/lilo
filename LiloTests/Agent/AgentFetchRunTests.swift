@@ -8,7 +8,9 @@ final class AgentFetchRunTests: AgentToolTestCase {
         try await TinyHTTPServer { request in
             let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }.map { String($0.dropFirst(7)) } ?? ""
             if request.hasPrefix("GET /api ") {
-                let body = try! JSONSerialization.data(withJSONObject: ["cookie": cookie.trimmingCharacters(in: .whitespaces)])
+                guard let body = try? JSONSerialization.data(withJSONObject: ["cookie": cookie.trimmingCharacters(in: .whitespaces)]) else {
+                    return ("500 Internal Server Error", [:], Data())
+                }
                 return ("200 OK", ["Content-Type: application/json", "Set-Cookie: server=secret"], body)
             }
             if request.hasPrefix("GET /big ") { return ("200 OK", ["Content-Type: text/plain"], Data(repeating: 0x61, count: 5000)) }
@@ -43,10 +45,10 @@ final class AgentFetchRunTests: AgentToolTestCase {
     }
 
     private func post(_ arguments: [String: Any], allow: Bool = true) async throws
-        -> (text: String, isError: Bool, images: [Data], meta: [String: Any])
-    {
+        -> (text: String, isError: Bool, images: [Data], meta: [String: Any]) {
         let request = arguments.merging(["method": "POST"]) { current, _ in current }
-        let pending = Task { [client] in await client!.callTool("fetch", request) }
+        let client = try XCTUnwrap(client)
+        let pending = Task { await client.callTool("fetch", request) }
         let asked = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
         XCTAssertTrue(asked)
         control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: allow)
@@ -59,6 +61,7 @@ final class AgentFetchRunTests: AgentToolTestCase {
         let allowed = try await post(["tabId": disposable, "url": "/api"])
         XCTAssertFalse(allowed.isError, allowed.text)
 
+        context.provisionJanisProfiles()
         let work = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
         let switched = await switchToUserProfile(profile: work)
         XCTAssertFalse(switched.isError, switched.text)

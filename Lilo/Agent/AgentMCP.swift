@@ -34,11 +34,14 @@ enum AgentMCP {
                 if session.isUnanswered { ask(session, control: control) }
                 // janis: Program approval failures use the same tool error format and log.
                 let name = params["name"] as? String ?? ""
-                let failure = AgentToolError(
-                    session.isRefused ? "The user did not allow \(session.clientName) to control Lilo"
-                                      : "Lilo is waiting for the user to allow \(session.clientName)",
-                    code: "needs_user", consent: session.isRefused ? .denied : nil
-                )
+                let message = if session.isRefused {
+                    "The user did not allow \(session.clientName) to control Lilo"
+                } else if (control.context?.windows.windows.isEmpty ?? true) || control.backgroundHost.isOn {
+                    "Lilo asked the user in a notification to allow \(session.clientName)"
+                } else {
+                    "Lilo is waiting for the user to allow \(session.clientName)"
+                }
+                let failure = AgentToolError(message, code: "needs_user", consent: session.isRefused ? .denied : nil)
                 if control.context?.settingsStore?.get(AgentActionLog.settingKey) != "false" {
                     control.actionLog.record(tool: name, arguments: [:], session: session, host: nil,
                                              ok: false, code: failure.code, possibleCommit: false, startedAt: Date(), consent: failure.consent)
@@ -90,7 +93,10 @@ enum AgentMCP {
             let name = params["name"] as? String ?? ""
             let arguments = params["arguments"] as? [String: Any] ?? [:]
             guard JanisAgentPolicy.levels[name] != nil else {
-                return result(id: id, failureReply(AgentToolError("Tool is unavailable")))
+                return result(id: id, failureReply(AgentToolError("Unknown tool: \(name)")))
+            }
+            guard !control.janisStopped, !session.janisStopped else {
+                return result(id: id, failureReply(AgentToolError("Agent actions are stopped", code: "needs_user")))
             }
             QuitSource.noteAgentTool(name)
             session.activeCalls += 1

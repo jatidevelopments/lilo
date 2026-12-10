@@ -371,6 +371,25 @@ final class BrowserContext {
         self.spaceManager = spaceManager
         spaceManager.loadSpaces(startupSnapshot.spaces)
         spaceManager.delegate = self
+        if spaceManager.spaces.isEmpty, let personal = profileManager.defaultProfile {
+            try spaceManager.createHomeSpace(for: personal.id)
+        }
+        if !ProcessInfo.isRunningUnderXCTest { provisionJanisProfiles() }
+        restoreTabArchive(bootstrap.tabArchive)
+        // After the state above: the alert's modal loop runs queued work that reads it.
+        reportMovedAsideDatabases()
+        // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
+        if settingsStore.get("agentControlEnabled") == "true" {
+            agentControl.setEnabled(true)
+            // It reads and may rewrite the agents' configuration files: off the main thread.
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            Task.detached(priority: .utility) { AgentClientConfig.repairMovedConfigs(home: home) }
+        }
+    }
+
+    // janis: Provision stable user profiles before accepting agents. Tests opt in explicitly.
+    func provisionJanisProfiles() {
+        guard let profileManager, let spaceManager, let settingsStore, !janisWorkAvailable else { return }
         // janis: Reuse the default profile and provision Work once by stable identity.
         do {
             if let personal = profileManager.defaultProfile, personal.name == "Default" || personal.name == "Default".localized {
@@ -379,10 +398,6 @@ final class BrowserContext {
         } catch {
             Self.logger.error("personal profile rename failed: \(error.localizedDescription, privacy: .public)")
         }
-        if spaceManager.spaces.isEmpty, let personal = profileManager.defaultProfile {
-            try spaceManager.createHomeSpace(for: personal.id)
-        }
-        janisWorkAvailable = false
         do {
             let workId = settingsStore.get(JanisAgentPolicy.workKey).flatMap(UUID.init(uuidString:))
             let work = try profileManager.profiles.first(where: { $0.id == workId }) ?? profileManager.createProfile(name: "Work".localized)
@@ -393,16 +408,6 @@ final class BrowserContext {
             janisWorkAvailable = true
         } catch {
             Self.logger.error("work profile setup failed: \(error.localizedDescription, privacy: .public)")
-        }
-        restoreTabArchive(bootstrap.tabArchive)
-        // After the state above: the alert's modal loop runs queued work that reads it.
-        reportMovedAsideDatabases()
-        // Last: an agent may connect at once, and its calls need the profiles and spaces loaded above.
-        if settingsStore.get("agentControlEnabled") == "true" {
-            agentControl.setEnabled(true)
-            // It reads and may rewrite the agents' configuration files: off the main thread.
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            Task.detached(priority: .utility) { AgentClientConfig.repairMovedConfigs(home: home) }
         }
     }
 

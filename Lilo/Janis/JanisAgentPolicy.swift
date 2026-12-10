@@ -85,7 +85,7 @@ enum JanisAgentPolicy {
     @TaskLocal static var foreignTab: UUID?
     static let personalConsequential = AgentToolError(
         "Consequential actions are unavailable in the personal profile", code: "needs_user",
-        nextStep: "Diese Aktion selbst in Lilo ausführen."
+        nextStep: "Perform this action yourself in Lilo.".localized
     )
     static let workUnavailable = AgentToolError(
         "The work profile is unavailable", code: "unsupported", nextStep: "Restart Lilo.".localized
@@ -227,5 +227,4 @@ extension AgentControl {
             throw Self.unavailableConsentError
         }
     }
-
 }

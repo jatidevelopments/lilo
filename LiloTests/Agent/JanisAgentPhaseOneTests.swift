@@ -5,6 +5,11 @@ import XCTest
 // janis: Exercise the socket boundary with real Spaces and WebKit stores.
 @MainActor
 final class JanisAgentPhaseOneTests: AgentToolTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        context.provisionJanisProfiles()
+    }
+
     private func assertFailure(
         _ reply: (text: String, isError: Bool, images: [Data], meta: [String: Any]),
         _ code: JanisToolCode, nextStep: String? = nil, file: StaticString = #filePath, line: UInt = #line
@@ -22,7 +27,7 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
 
     func testWholeBrowserFiltersPrivateSpacesAndRejectsForeignWrites() async throws {
         let codex = try await codex()
-        let hidden = try context.spaceManager!.createSpace(name: "Private fixture", profileId: space.profileId, isPrivate: true)
+        let hidden = try XCTUnwrap(context.spaceManager).createSpace(name: "Private fixture", profileId: space.profileId, isPrivate: true)
         window.switchToSpace(hidden.id)
         let hiddenTab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#hidden-fixture")))
         let hiddenNumber = control.number(for: hiddenTab.id)
@@ -39,7 +44,7 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         assertFailure(await codex.callTool("get_page_text", ["tabId": hiddenNumber]), .notFound)
         assertFailure(await codex.callTool("navigate", ["tabId": number, "url": "about:blank"]), .needsUser)
         assertFailure(await codex.callTool("tabs_close_mcp", ["tabId": number]), .unsupported)
-        assertFailure(await codex.callTool("fetch", ["tabId": number, "method": "POST", "url": "/send"]), .needsUser, nextStep: "Diese Aktion selbst in Lilo ausführen.")
+        assertFailure(await codex.callTool("fetch", ["tabId": number, "method": "POST", "url": "/send"]), .needsUser, nextStep: "Perform this action yourself in Lilo.".localized)
         assertFailure(await codex.callTool("unclassified_tool", ["tabId": number]), .unsupported)
         assertFailure(await codex.callTool("browser_batch", ["actions": [["name": "tabs_close_mcp", "input": ["tabId": number]]]]), .unsupported)
     }
@@ -122,7 +127,8 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         XCTAssertFalse(secondSession.janisReadOrigins.isEmpty)
         control.stopAll()
         XCTAssertTrue(secondSession.janisReadOrigins.isEmpty)
-        assertFailure(await second.callTool("get_page_text", ["tabId": tab]), .needsUser)
+        let closed = await second.receive()
+        XCTAssertNil(closed)
     }
 
     func testPersonalInputAsksForEveryAction() async throws {
@@ -135,9 +141,10 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let loaded = await pollUntil { !engine.isLoading && engine.currentURL?.port == Int(server.port) }
         XCTAssertTrue(loaded)
 
+        let client = try XCTUnwrap(client)
         for value in ["first", "second"] {
-            let input = Task { [client] in
-                await client!.callTool("javascript_tool", ["tabId": tab, "text": "document.body.dataset.value = '\(value)'"])
+            let input = Task {
+                await client.callTool("javascript_tool", ["tabId": tab, "text": "document.body.dataset.value = '\(value)'"])
             }
             try await answer()
             let reply = await input.value
@@ -155,13 +162,14 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         engine.wkWebView.loadHTMLString("<button onclick=\"document.body.dataset.sent='yes'\">Send message</button>", baseURL: nil)
         let ready = await pollUntil { !engine.isLoading }
         XCTAssertTrue(ready)
-        let read = Task { [client] in await client!.callTool("find", ["tabId": tab, "query": "Send message"]) }
+        let client = try XCTUnwrap(client)
+        let read = Task { await client.callTool("find", ["tabId": tab, "query": "Send message"]) }
         try await answer()
         let found = await read.value
         let range = try XCTUnwrap(found.text.range(of: #"ref_\d+"#, options: .regularExpression), found.text)
         let recorder = BridgeEventRecorder(window.bridgeRouter)
         let result = await client.callTool("computer", ["tabId": tab, "action": "left_click", "ref": String(found.text[range])])
-        assertFailure(result, .needsUser, nextStep: "Diese Aktion selbst in Lilo ausführen.")
+        assertFailure(result, .needsUser, nextStep: "Perform this action yourself in Lilo.".localized)
         XCTAssertTrue(control.pendingConsentAnswers.isEmpty)
         XCTAssertFalse(recorder.events.contains { $0.name == "agentControlRequested" })
         let sent = try await js("document.body.dataset.sent === 'yes'", tab: tab) as? Bool
@@ -171,7 +179,7 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
     func testMovingTheApprovedTabToAnotherSpaceConflicts() async throws {
         let tab = try personalTab(XCTUnwrap(URL(string: "about:blank")))
         let engine = try engine(forTab: tab)
-        let target = try context.spaceManager!.createSpace(name: "Other", profileId: space.profileId)
+        let target = try XCTUnwrap(context.spaceManager).createSpace(name: "Other", profileId: space.profileId)
         let codex = try await codex()
         let read = Task { await codex.callTool("get_page_text", ["tabId": tab]) }
         let asked = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
@@ -195,7 +203,8 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         }
         XCTAssertTrue(loaded, "The fixture must finish loading before consent is requested")
         guard loaded else { return }
-        let find = Task { [client] in await client!.callTool("find", ["tabId": tab, "query": "Continue"]) }
+        let client = try XCTUnwrap(client)
+        let find = Task { await client.callTool("find", ["tabId": tab, "query": "Continue"]) }
         try await answer()
         let found = await find.value
         // Private reads are main-frame scoped. Seed a ref in the child through the fixture.
@@ -205,8 +214,8 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let button = try await AgentTools.page(engine, "find", ["query": "Continue"], in: frame)
         let text = String(describing: button)
         let range = try XCTUnwrap(text.range(of: prefix + #"ref_\d+"#, options: .regularExpression), text)
-        let click = Task { [client] in
-            await client!.callTool("computer", ["tabId": tab, "action": "left_click", "ref": String(text[range])])
+        let click = Task {
+            await client.callTool("computer", ["tabId": tab, "action": "left_click", "ref": String(text[range])])
         }
         let asked = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
         XCTAssertTrue(asked)
@@ -343,7 +352,8 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let start = ContinuousClock.now
         control.stopAll()
         XCTAssertLessThan(start.duration(to: .now), .seconds(1))
-        assertFailure(await client.callTool("tabs_list"), .needsUser)
+        let closed = await client.receive()
+        XCTAssertNil(closed)
     }
 
     func testStopAfterJavaScriptWasSentReturnsUnclearOutcome() async throws {

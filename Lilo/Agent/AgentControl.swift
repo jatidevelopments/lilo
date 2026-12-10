@@ -172,17 +172,34 @@ final class AgentControl {
     func stopAll() {
         // janis: Finish in-flight MCP replies before tearing down connections.
         janisStopped = true
-        for session in sessions {
+        for session in sessions where !session.janisStopped {
             session.janisStopped = true
             session.invalidateJanisReadConsent()
-            for stop in Array(session.janisStops.values) { stop() }
+            let stops = Array(session.janisStops.values)
+            guard !stops.isEmpty, !session.connection.isClosed else {
+                session.connection.close()
+                end(session)
+                continue
+            }
+            let requests = Array(session.requests.values)
+            for stop in stops { stop() }
             dropIsolatedSpace(of: session)
-            session.actedOn.removeAll()
-            context?.powerKeeper.terminalEnded(session.id)
-            session.folders.removeAll()
+            endAfterStopReplies(session, requests: requests)
         }
-        refreshControlledTabs()
-        publishActivity()
+    }
+
+    private func endAfterStopReplies(_ session: AgentSession, requests: [Task<Void, Never>]) {
+        Task { [weak self] in
+            for request in requests { await request.value }
+            session.connection.close()
+            self?.end(session)
+        }
+        // A blocked client or an unrelated pending request must not keep the session alive.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak session] in
+            guard let session else { return }
+            session.connection.close()
+            self?.end(session)
+        }
     }
 
     private var activityPending = false
@@ -591,7 +608,7 @@ final class AgentControl {
 
     /// Asks about an action on `engine`'s page in the window holding it, where its agent's conversation row turns amber
     /// until the answer. Answered before the tool's own deadline, so the agent learns the user is needed.
-    // janis: Document-scoped approval uses the existing consent drawer.
+    /// janis: Document-scoped approval uses the existing consent drawer.
     func askAboutAction(_ action: [String: String], engine: WKWebViewTab, session: AgentSession) async -> ConsentAnswer {
         session.waitingForUser = true
         let conversation = session.conversationTabId
@@ -728,7 +745,7 @@ final class AgentControl {
                 self.dropIsolatedSpace(of: session)
             }
             self.refreshControlledTabs()
-            let keeps = session.isAuthorized && (!session.folders.isEmpty || session.isolatedSpaceId != nil)
+            let keeps = !session.janisStopped && session.isAuthorized && (!session.folders.isEmpty || session.isolatedSpaceId != nil)
             if keeps, self.handToHeir(session) { return }
             // Lilo may drop a connection the bridge then makes again: its tabs, and what the agent set on them, wait.
             guard keeps, Self.reconnectGrace > .zero else {
@@ -750,7 +767,7 @@ final class AgentControl {
             let requestId = message?["method"] != nil ? message?["id"] as? AnyHashable : nil
             let request = Task { @MainActor in
                 let reply = await AgentMCP.handle(message, session: session, control: self)
-                if let requestId { session.requests[requestId] = nil }
+                defer { if let requestId { session.requests[requestId] = nil } }
                 guard !Task.isCancelled else { return }
                 if let reply {
                     // A screenshot's reply is megabytes of JSON: encoded off the main thread.

@@ -123,13 +123,15 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testStoppedAgentRunsNoFurtherActions() async throws {
+        context.provisionJanisProfiles()
         let workProfile = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
         let switched = await switchToUserProfile(profile: workProfile)
         XCTAssertFalse(switched.isError, switched.text)
         let tab = try await agentTab(showing: Self.page)
         window.switchToSpace(try XCTUnwrap(agentsSpaceId))
-        let batch = Task { [client] in
-            await client!.callTool("browser_batch", ["actions": [
+        let client = try XCTUnwrap(client)
+        let batch = Task {
+            await client.callTool("browser_batch", ["actions": [
                 ["name": "computer", "input": ["tabId": tab, "action": "wait", "duration": 1]],
                 ["name": "computer", "input": ["tabId": tab, "action": "left_click", "coordinate": [120, 50]]]
             ]])
@@ -151,8 +153,9 @@ final class AgentComputerToolTests: AgentToolTestCase {
         let conversation = UUID()
         session.conversationTabId = conversation
         let started = Date()
-        let call = Task { [client] in
-            await client!.callTool("computer", ["tabId": tab, "action": "wait", "duration": 10])
+        let client = try XCTUnwrap(client)
+        let call = Task {
+            await client.callTool("computer", ["tabId": tab, "action": "wait", "duration": 10])
         }
         await pollUntil(timeout: 5) { session.activeCalls == 1 }
 
@@ -242,8 +245,9 @@ final class AgentComputerToolTests: AgentToolTestCase {
     }
 
     func testAgentTabIgnoresTheWindowsDefaultZoom() async throws {
-        context.settingsStore!.defaultZoom = 0.8
-        defer { context.settingsStore!.defaultZoom = 1 }
+        let settings = try XCTUnwrap(context.settingsStore)
+        settings.defaultZoom = 0.8
+        defer { settings.defaultZoom = 1 }
         let tab = try await newAgentTab()
 
         _ = await client.callTool("navigate", ["tabId": tab, "url": "data:text/html,<p>page</p>"])

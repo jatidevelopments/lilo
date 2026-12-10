@@ -172,6 +172,7 @@ final class AgentDevToolsTests: AgentToolTestCase {
     func testEmulateAfterProfileSwitchTargetsTheNewWorkTab() async throws {
         let original = try await agentTab(showing: "<p>x</p>")
         let left = try engine(forTab: original).wkWebView
+        context.provisionJanisProfiles()
         let work = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
         let switched = await switchToUserProfile(profile: work)
         XCTAssertFalse(switched.isError, switched.text)

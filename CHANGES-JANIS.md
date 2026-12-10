@@ -37,6 +37,15 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 | Deckel-Einfrieren verschont Apple-Apps im Prozessbaum eines Ziels | `SystemLidActions.swift` | BrowserOS startet Apples `PasswordManagerBrowserExtensionHelper` als Kind; Lilo hätte ihn mit eingefroren (Upstream-Fehler, Kandidat für R-F4) |
 | Bridge-Typecheck nutzt nur eigene `@types` | `Lilo/Extensions/bridge-src/tsconfig.json` | ein `~/node_modules` mit `@types/mocha` brach `make bootstrap` (Kandidat für R-F4) |
 
+## Rest-Fixes aus dem Phase-1-Prüflauf (10.12.)
+
+| Was | Wo | Warum |
+|---|---|---|
+| „Privat“ und „Arbeit“ beim normalen Start vorbereiten | `BrowserContext.swift`, `JanisAgentPhaseOneTests.swift` | Standard-Testkontexte behalten ihre Upstream-Profile und Spaces. Janis-Tests aktivieren die Einrichtung explizit. |
+| MCP-Freigabe ohne Fenster und unbekannte Werkzeuge | `AgentMCP.swift` | Die Meldung nennt wieder die Benachrichtigung oder den unbekannten Werkzeugnamen. Fehlercode und nächster Schritt bleiben im Ergebnis. |
+| Stop Agents schließt alle Verbindungen | `AgentControl.swift`, `JanisAgentPhaseOneTests.swift` | Leerlaufende Verbindungen schließen sofort. Laufende Aufrufe können beim Stopp zuerst ihr Fehlerergebnis senden. |
+| Lokalisierung und Werkzeugreferenz | native Kataloge, `JanisAgentPolicy.swift`, `docs-site/tests/generate.test.mjs`, französische MCP-Referenz | Beide nächsten Schritte sind in allen Katalogen vorhanden. Die Referenz und ihre Tests erfassen `tabs_list` als 35. Werkzeug. |
+
 ## Bekannte rote Tests (umgebungsbedingt)
 
 `PageSnapshotServiceRegionSelectionTests.testTheCaptureIsWhatWasSelectedOnAZoomedScrolledPage`, `AgentDevToolsTests.testCallRacingReleaseLeavesNoOverride`, `AgentDevToolsTests.testEmulationEndsWithTheTab` erwarten einen Retina-Hauptbildschirm (Faktor 2). Mit dem Samsung C49 (Faktor 1) als Hauptbildschirm sind sie rot, im ersten vollen Lauf (Retina) waren sie grün. Die Beobachtung stammt vom Stand vor Phase 1 (Commit `046e4a75`). Im gezielten Phase-1-Lauf meldeten die beiden DevTools-Tests zusätzlich aktive Inspector-Overrides nach dem Loslassen. Beide lesen den Ausgangsfaktor dynamisch. Insbesondere das weiterhin aktive Print-Medium und die offene Inspector-Verbindung sind eigene Release-Regressionen.

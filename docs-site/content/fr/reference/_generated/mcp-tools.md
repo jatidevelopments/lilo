@@ -1,5 +1,9 @@
 ## Onglets et pages [#tabs-and-pages]
 
+### `tabs_list` [#tabs_list]
+
+Liste les espaces et onglets accessibles dans les profils en mode Navigateur entier. Les onglets en dehors de l’espace de l’agent sont en lecture seule.
+
 ### `tabs_context_mcp` [#tabs_context_mcp]
 
 Liste les onglets du dossier de l'agent (son groupe d'onglets), et peut créer le dossier avec un onglet vide lorsqu'il n'existe pas encore.

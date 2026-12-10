@@ -1994,6 +1994,8 @@
 		"Own Area": "自分の領域",
 		"Whole Browser": "ブラウザ全体",
 		"Resume Agent Control": "エージェントの操作を再開",
+		"Perform this action yourself in Lilo.": "この操作は Lilo で自分で行ってください。",
+		"Restart Lilo.": "Lilo を再起動してください。",
 		"Confirm the action in Lilo.": "Liloで操作を承認してください。",
 		"Choose an available Space or tab in Lilo.": "Liloで利用できるスペースかタブを選んでください。",
 		"Read the current tab again.": "現在のタブを読み直してください。",
