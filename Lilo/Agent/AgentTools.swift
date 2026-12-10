@@ -10,6 +10,16 @@ enum AgentTools {
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
+        tool("notes_search", "Search Markdown paths and contents in the configured Vault.",
+             ["query": prop("string", "Text to find.")], required: ["query"]),
+        tool("note_read", "Read a Markdown note from the configured Vault.",
+             ["path": prop("string", "Vault-relative Markdown path.")], required: ["path"]),
+        tool("note_write", "Create a new Markdown note or append to an existing one after approval.",
+             ["path": prop("string", "Vault-relative Markdown path."),
+              "text": prop("string", "Markdown to write."),
+              "operationId": prop("string", "UUID to reuse when retrying the same write."),
+              "mode": ["type": "string", "enum": ["create", "append"]]],
+             required: ["path", "text", "operationId", "mode"]),
         tool("reports_search", "Search indexed Reports titles and text in Reports CLI order.", [
             "query": prop("string", "Search words."), "limit": prop("integer", "Result limit, 15 by default.")
         ], required: ["query"]),
@@ -189,6 +199,14 @@ enum AgentTools {
             throw AgentToolError("Agent actions are stopped", code: "needs_user")
         }
         let level = try JanisAgentPolicy.level(name, arguments)
+        if ["notes_search", "note_read", "note_write"].contains(name) {
+            do {
+                return try await noteTool(name, arguments: arguments, level: level, session: session, control: control)
+            } catch let failure as JanisNotes.Failure {
+                let nextStep = failure == .conflict ? "Choose the version to save." : "Choose an available note."
+                throw AgentToolError(failure.rawValue, code: failure.rawValue, nextStep: nextStep.localized)
+            }
+        }
         if ["reports_search", "report_open", "report_status", "report_comment", "report_share_link"].contains(name) {
             guard arguments["tabId"] == nil else { throw AgentToolError("Use a report family ID", code: "unsupported") }
             do {
@@ -272,6 +290,70 @@ enum AgentTools {
             control.context?.spaceManager?.spaces(for: profileId).first.map { control.janisProfile(of: $0).rawValue }
         } ?? JanisAgentPolicy.Profile.disposable.rawValue
         return try await dispatch(name, arguments: arguments, session: session, control: control)
+    }
+
+    private static func noteTool(
+        _ name: String, arguments: [String: Any], level: JanisAgentPolicy.Level, session: AgentSession, control: AgentControl
+    ) async throws -> [AgentContent] {
+        guard arguments["tabId"] == nil else { throw JanisNotes.Failure.unsupported }
+        let notes = JanisNotes()
+        let path = arguments["path"] as? String ?? ""
+        let query = arguments["query"] as? String ?? ""
+        control.followConversation(session)
+        let profileId = session.profileId
+        let spaceId = session.conversationSpaceId
+        let profile = control.janisProfile(id: profileId)
+        AgentCallSent.current?.profile = profile.rawValue
+        let write = level == .consequential
+        if write && (profile == .personal || spaceId.flatMap { control.context?.spaceManager?.space(with: $0)?.isPrivate } == true) {
+            throw JanisAgentPolicy.personalConsequential
+        }
+        let mode = (arguments["mode"] as? String).flatMap(JanisNotes.WriteMode.init(rawValue:))
+        let operation = (arguments["operationId"] as? String).flatMap(UUID.init(uuidString:))
+        let text = arguments["text"] as? String ?? ""
+        if write && (mode == nil || operation == nil || text.isEmpty) { throw JanisNotes.Failure.unsupported }
+        let target = name == "notes_search" ? nil : try notes.file(path)
+        let base: JanisNotes.Snapshot?
+        if target != nil {
+            do { base = try notes.read(path) }
+            catch JanisNotes.Failure.notFound where write && mode == .create { base = nil }
+        } else {
+            base = nil
+        }
+        if write || JanisAgentPolicy.requiresConsent(level, profile: profile) {
+            let action = write ? (mode == .create ? "Create Note" : "Append to Note") : "Read Notes"
+            let answer = await control.askAboutAction(
+                ["kind": "note", "label": action.localized, "site": path, "tab": write ? text : query],
+                engine: nil, session: session
+            )
+            AgentCallSent.current?.consent = answer
+            switch answer {
+            case .allowed: break
+            case .denied: throw AgentToolError("Note action declined", code: "needs_user", consent: .denied)
+            case .expired: throw AgentControl.expiredConsentError(timeout: AgentControl.actionConsentTimeout)
+            case .unavailable: throw AgentControl.unavailableConsentError
+            }
+            try Task.checkCancellation()
+            control.followConversation(session)
+            guard spaceId == session.conversationSpaceId, profileId == session.profileId,
+                  profile == control.janisProfile(id: session.profileId), notes.root == JanisNotes().root,
+                  !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                throw JanisAgentPolicy.changed
+            }
+            if let target, try notes.file(path) != target { throw JanisNotes.Failure.conflict }
+        }
+        if let mode, let operation, write {
+            AgentCallSent.current?.write = true
+            try notes.apply(mode, path: path, text: text, operationId: operation, base: base)
+            return [.text(json(["path": path, "operationId": operation.uuidString]))]
+        }
+        if name == "note_read" {
+            let current = try notes.read(path)
+            guard current == base else { throw JanisNotes.Failure.conflict }
+            return [.text(json(["path": path, "text": current.text]))]
+        }
+        let results = await Task.detached { notes.search(query) }.value
+        return [.text(json(["paths": results]))]
     }
 
     private static func reportTool(

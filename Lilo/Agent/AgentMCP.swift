@@ -205,7 +205,7 @@ enum AgentMCP {
                 record(true, nil)
                 if session.flow != nil { await AgentFlows.record(name, arguments: arguments, session: session, control: control) }
                 // janis: Label at the protocol boundary, including composite calls and images.
-                let page = tab != nil || ["run", "browser_batch", "flow_run", "tabs_list", "tabs_context_mcp", "reports_search", "report_share_link"].contains(name)
+                let page = tab != nil || ["run", "browser_batch", "flow_run", "tabs_list", "tabs_context_mcp", "reports_search", "report_share_link", "notes_search", "note_read"].contains(name)
                 var reply: [String: Any] = ["content": (warning.map(AgentContent.text) + content).map(\.json)]
                 if page {
                     reply["_meta"] = ["lilo/contentTrust": "untrusted page content"]

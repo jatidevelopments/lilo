@@ -68,7 +68,10 @@ test("every setting is listed once, in both locales", async () => {
 test("every tool is read with its parameters", () => {
   const declared = SOURCES.tools.reduce((count, file) => count + read(file).match(/^\s*(?:AgentTools\.)?tool\("/gmu).length, 0);
   assert.equal(Object.keys(byName).length, declared);
-  assert.equal(declared, 56);
+  assert.equal(declared, 59);
+  assert.deepEqual(byName.notes_search.required, ["query"]);
+  assert.deepEqual(byName.note_read.required, ["path"]);
+  assert.deepEqual(byName.note_write.required, ["path", "text", "operationId", "mode"]);
   assert.deepEqual(byName.reports_search.required, ["query"]);
   assert.deepEqual(byName.report_status.required, ["id"]);
   assert.deepEqual(byName.report_comment.required, ["id", "body", "operationId"]);

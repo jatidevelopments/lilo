@@ -1990,6 +1990,9 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+		"Create Note": "Create Note",
+		"Append to Note": "Append to Note",
+		"Read Notes": "Read Notes",
 		"Save Note": "Save Note",
 		"Keep Draft": "Keep Draft",
 		"Use File Version": "Use File Version",

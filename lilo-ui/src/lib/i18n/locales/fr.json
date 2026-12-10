@@ -1990,6 +1990,9 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Create Note": "Créer une note",
+		"Append to Note": "Ajouter à la note",
+		"Read Notes": "Lire les notes",
 		"Save Note": "Enregistrer la note",
 		"Keep Draft": "Conserver le brouillon",
 		"Use File Version": "Utiliser la version du fichier",

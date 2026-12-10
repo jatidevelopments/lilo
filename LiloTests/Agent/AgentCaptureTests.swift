@@ -352,6 +352,7 @@ final class AgentCaptureTests: AgentToolTestCase {
             "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "rules_explain", "rules_apply",
             "checkpoint_create", "checkpoint_list", "checkpoint_restore", "batch_undo", "structure_batch",
             "tabs_archive", "tabs_close", "tabs_move", "download",
+            "notes_search", "note_read", "note_write",
             "reports_search", "report_open", "report_status", "report_comment", "report_share_link"
         ])
     }

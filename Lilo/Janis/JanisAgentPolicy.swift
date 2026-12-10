@@ -8,6 +8,7 @@ enum JanisAgentPolicy {
     enum Profile: String { case disposable, work, personal }
 
     static let levels: [String: Level] = [
+        "notes_search": .read, "note_read": .read, "note_write": .consequential,
         "reports_search": .read, "report_open": .read, "report_status": .read,
         "report_comment": .consequential, "report_share_link": .read,
         "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,

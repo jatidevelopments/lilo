@@ -1,4 +1,7 @@
 {
+  "notes_search": "Searches Markdown paths and contents in the configured Vault.",
+  "note_read": "Reads a Vault-relative Markdown file.",
+  "note_write": "Creates or appends to a Markdown file after approval, with a UUID for retries.",
   "reports_search": "Searches indexed report text and titles with Reports CLI ranking and returns family IDs, metadata and excerpts.",
   "report_open": "Opens a report as a Lilo document tab and returns its tab ID.",
   "report_status": "Reads the current family status or asks for approval to mark the report opened or done.",

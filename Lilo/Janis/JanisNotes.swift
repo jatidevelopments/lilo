@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct JanisNotes: Sendable {
@@ -59,6 +60,40 @@ struct JanisNotes: Sendable {
             guard (try? readFile(file)) == base else { throw Failure.conflict }
             try Data(text.utf8).write(to: file, options: .atomic)
             return try readFile(file)
+        }
+    }
+
+    enum WriteMode: String, Sendable {
+        case create, append
+    }
+
+    func apply(_ mode: WriteMode, path: String, text: String, operationId: UUID, base: Snapshot?) throws {
+        let prefix = "<!-- lilo-note-operation \(operationId.uuidString) "
+        let digest = SHA256.hash(data: Data((mode.rawValue + "\n" + text).utf8))
+        let marker = prefix + digest.description + " -->"
+        guard !text.isEmpty, !text.contains("<!-- lilo-note-operation ") else { throw Failure.unsupported }
+        try write(path) { file in
+            let current: Snapshot?
+            do { current = try readFile(file) }
+            catch Failure.notFound { current = nil }
+            if let current, current.text.contains(prefix) {
+                guard current.text.split(separator: "\n").contains(Substring(marker)) else { throw Failure.conflict }
+                return
+            }
+            guard current == base else { throw Failure.conflict }
+            let addition = text + "\n" + marker + "\n"
+            switch mode {
+            case .create:
+                guard current == nil else { throw Failure.conflict }
+                let temporary = file.deletingLastPathComponent().appendingPathComponent(".lilo-" + UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try Data(addition.utf8).write(to: temporary, options: .withoutOverwriting)
+                do { try FileManager.default.linkItem(at: temporary, to: file) }
+                catch CocoaError.fileWriteFileExists { throw Failure.conflict }
+            case .append:
+                guard let current else { throw Failure.notFound }
+                try Data((current.text + "\n" + addition).utf8).write(to: file, options: .atomic)
+            }
         }
     }
 
