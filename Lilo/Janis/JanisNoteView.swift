@@ -9,6 +9,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
 
     private let store: JanisNotes
     private let path: String
+    private let drafts: UserDefaults
     private let draftKey: String
     private let openLink: (String) -> Void
     private var base: JanisNotes.Snapshot?
@@ -17,14 +18,15 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
     private let status = NSTextField(labelWithString: "")
     private let saveButton = NSButton(title: "Save Note".localized, target: nil, action: nil)
 
-    init(store: JanisNotes, path: String, tabId: UUID, openLink: @escaping (String) -> Void) {
+    init(store: JanisNotes, path: String, tabId: UUID, drafts: UserDefaults = .standard, openLink: @escaping (String) -> Void) {
         self.store = store
         self.path = path
+        self.drafts = drafts
         self.openLink = openLink
         draftKey = "janisNoteDraft.\(tabId.uuidString)"
         super.init(frame: .zero)
 
-        let draft = UserDefaults.standard.data(forKey: draftKey).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+        let draft = drafts.data(forKey: draftKey).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
         let current = try? store.read(path)
         base = draft == nil ? current : draft?.base
         editor.string = draft?.text ?? current?.text ?? ""
@@ -53,8 +55,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
         for pane in content.arrangedSubviews.dropFirst() {
             pane.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
-        if draft != nil && base != current { showConflict() }
-        else if current == nil { status.stringValue = "Choose an available note.".localized }
+        if draft != nil && base != current { showConflict() } else if current == nil { status.stringValue = "Choose an available note.".localized }
         updatePreview()
     }
 
@@ -84,7 +85,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         let draft = Draft(base: base, text: editor.string)
-        UserDefaults.standard.set(try? JSONEncoder().encode(draft), forKey: draftKey)
+        drafts.set(try? JSONEncoder().encode(draft), forKey: draftKey)
         updatePreview()
     }
 
@@ -105,7 +106,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
         guard let base else { return }
         do {
             self.base = try store.save(editor.string, path: path, base: base)
-            UserDefaults.standard.removeObject(forKey: draftKey)
+            drafts.removeObject(forKey: draftKey)
             status.stringValue = ""
         } catch {
             showConflict()
@@ -124,7 +125,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
                     return
                 }
                 self.editor.string = latest.text
-                UserDefaults.standard.removeObject(forKey: self.draftKey)
+                self.drafts.removeObject(forKey: self.draftKey)
                 self.status.stringValue = ""
                 self.updatePreview()
             }

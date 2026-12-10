@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import XCTest
 @testable import Lilo
 
@@ -38,6 +38,46 @@ final class JanisNoteDocumentTests: XCTestCase {
             }
             XCTAssertEqual(try vault.read(path).text, "edited")
         }
+    }
+
+    @MainActor
+    func testRestoredDocumentKeepsDraftSeparateAfterRename() throws {
+        try withVault { vault in
+            let path = "Journal.md"
+            let file = vault.root.appendingPathComponent(path)
+            try Data("base".utf8).write(to: file)
+            let spaceId = UUID()
+            let tab = Tab(url: JanisNotes.reference(path), title: "Journal", spaceId: spaceId, kind: .document)
+            let suite = "JanisNotesFixture.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let view = JanisNoteView(store: vault, path: path, tabId: tab.id, drafts: defaults) { _ in }
+            let editor = try XCTUnwrap(noteEditor(view))
+            editor.string = "unsaved draft"
+            view.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+            try FileManager.default.moveItem(at: file, to: vault.root.appendingPathComponent("Renamed.md"))
+
+            let stored = try JSONDecoder().decode(StoredTab.self, from: JSONEncoder().encode(StoredTab(tab)))
+            let restored = Tab(stored, spaceId: spaceId, groupId: nil)
+            XCTAssertEqual(restored.kind, .document)
+            XCTAssertFalse(JanisAgentPolicy.hasPageEngine(restored))
+            let restoredPath = try XCTUnwrap(JanisNotes.path(restored.url))
+            let reopened = JanisNoteView(store: vault, path: restoredPath, tabId: restored.id, drafts: defaults) { _ in }
+            XCTAssertEqual(noteEditor(reopened)?.string, "unsaved draft")
+            XCTAssertEqual(try vault.read("Renamed.md").text, "base")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    @MainActor
+    private func noteEditor(_ view: NSView) -> NSTextView? {
+        if let scroll = view as? NSScrollView, let editor = scroll.documentView as? NSTextView, editor.isEditable {
+            return editor
+        }
+        for child in view.subviews {
+            if let editor = noteEditor(child) { return editor }
+        }
+        return nil
     }
 
     func testRejectsTraversalAndEscapingSymlink() throws {
