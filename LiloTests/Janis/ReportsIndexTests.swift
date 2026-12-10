@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import XCTest
 @testable import Lilo
 
@@ -11,13 +12,13 @@ enum ReportsFixture {
         try Data().write(to: index.url)
         try index.access(writing: true) { db in
             try ReportsIndex.run(db, "CREATE TABLE docs(path TEXT PRIMARY KEY, mtime REAL, title TEXT, pages INTEGER, shown INTEGER, hash TEXT)")
-            try ReportsIndex.run(db, "CREATE TABLE versions(path TEXT, hash TEXT, mtime REAL, title TEXT, pages INTEGER)")
+            try ReportsIndex.run(db, "CREATE TABLE versions(path TEXT, hash TEXT, mtime REAL, title TEXT, pages INTEGER, PRIMARY KEY(path, hash))")
             try ReportsIndex.run(db, """
                 CREATE VIRTUAL TABLE fts USING fts5(path UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2')
                 """)
             try ReportsIndex.run(db, "CREATE TABLE state(path TEXT PRIMARY KEY, opened REAL, done REAL)")
             try ReportsIndex.run(db, "CREATE TABLE comments(id INTEGER PRIMARY KEY, path TEXT, page INTEGER, body TEXT, created REAL)")
-            try ReportsIndex.run(db, "CREATE TABLE shares(family TEXT PRIMARY KEY, id TEXT, key TEXT, hash TEXT, revoked INTEGER, mode TEXT)")
+            try ReportsIndex.run(db, "CREATE TABLE shares(family TEXT PRIMARY KEY, id TEXT, key TEXT, hash TEXT, revoked INTEGER DEFAULT 0, updated REAL, mode TEXT DEFAULT 'pdf')")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
@@ -35,6 +36,54 @@ enum ReportsFixture {
 }
 
 final class ReportsIndexTests: XCTestCase {
+    func testCLIAndLiloReadEachOthersWrites() throws {
+        try ReportsFixture.withIndex { index, path in
+            try Data().write(to: URL(fileURLWithPath: path))
+            let id = ReportsIndex.reportID(path: path)
+            // reports.py cmd_read / cmd_comment (SQLite assigns the comment ID).
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, """
+                    INSERT INTO state(path, opened) VALUES(?,?)
+                    ON CONFLICT(path) DO UPDATE SET opened=excluded.opened
+                    """, [.text(path), .number(2)])
+                try ReportsIndex.run(db, "INSERT INTO comments(path,page,body,created) VALUES(?,?,?,?)",
+                                     [.text(path), .integer(2), .text("From CLI"), .number(2)])
+            }
+            let read = try index.resolveDocument(id: id)
+            XCTAssertEqual(read.status, "read")
+            XCTAssertEqual(read.comments, ["From CLI"])
+
+            let entry = try index.family(id: id).current
+            try index.mark(.done, path: path, now: Date(timeIntervalSince1970: 3), approved: entry)
+            try index.comment(path: path, page: 3, body: "From Lilo", operation: -456, approved: entry)
+            try index.comment(path: path, page: 3, body: "From Lilo", operation: -456, approved: entry)
+
+            try index.access { db in
+                // The CLI's family state query and comments_of query.
+                let states = try ReportsIndex.rows(db, "SELECT path, opened, done FROM state") { row in
+                    [ReportsIndex.string(row, 0), String(unsafe sqlite3_column_double(row, 1)), String(unsafe sqlite3_column_double(row, 2))]
+                }
+                XCTAssertEqual(states, [[path, "2.0", "3.0"]])
+                let comments = try ReportsIndex.rows(db, """
+                    SELECT id,page,body,created,path FROM comments WHERE path IN (?) ORDER BY created
+                    """, [.text(path)]) { row in
+                    [String(unsafe sqlite3_column_int64(row, 0)), String(unsafe sqlite3_column_int64(row, 1)),
+                     ReportsIndex.string(row, 2), ReportsIndex.string(row, 4)]
+                }
+                XCTAssertEqual(comments, [["1", "2", "From CLI", path], ["-456", "3", "From Lilo", path]])
+            }
+
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "UPDATE state SET done=NULL WHERE path=?", [.text(path)])
+                try ReportsIndex.run(db, "UPDATE docs SET hash='cd5678',mtime=4 WHERE path=?", [.text(path)])
+            }
+            XCTAssertNotEqual(try index.resolveDocument(id: id).status, "done")
+            XCTAssertThrowsError(try index.mark(.done, path: path, approved: entry)) {
+                XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
+            }
+        }
+    }
+
     func testLockedWriterAndIdempotentRetry() throws {
         try ReportsFixture.withIndex { index, path in
             try index.access(writing: true) { db in

@@ -204,3 +204,4 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 
 - R-R2: Cmd+T zeigt Treffer aus dem Reports-FTS-Index und öffnet sie als Dokument-Tabs.
 - R-R3: Fünf Reports-Werkzeuge nutzen die CLI-Trefferreihenfolge und die bestehende Schreibschicht. Statusänderungen und Kommentare brauchen eine einmalige Bestätigung. Neue Versionen veröffentlicht Reports.app.
+- R-R4: Lilo liest und schreibt das vorhandene Reports-Schema. Ein SQLite-Fixture prüft Status und Kommentare in beiden Richtungen mit den Abfragen der CLI.

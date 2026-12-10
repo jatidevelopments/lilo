@@ -26,3 +26,9 @@ failure. Report success only after COMMIT.
 | busy | SQLite BUSY or LOCKED. nextStep: Kommentar mit derselben Vorgangs-ID wiederholen. |
 | not_found | Missing index or indexed report, or original and all snapshots missing. |
 | conflict | Reused operation ID with different content, invalid input or other SQLite failure. |
+
+Search uses the existing FTS5 table. Quote each whitespace-separated word and
+add a prefix wildcard, then request the first 300 paths ordered by FTS rank with
+the CLI's 14-token snippet. Drop paths outside the CLI's visible report families,
+keep the first hit per family, then apply the result limit. The tool includes
+the family ID alongside the CLI search fields.
