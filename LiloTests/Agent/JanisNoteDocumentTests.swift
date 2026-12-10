@@ -128,6 +128,27 @@ final class JanisNoteDocumentTests: XCTestCase {
         }
     }
 
+    func testSavePreservesByteStyleAndMetadata() throws {
+        try withVault { vault in
+            let file = vault.root.appendingPathComponent("Note.md")
+            try Data([0xEF, 0xBB, 0xBF] + Array("one\r\ntwo\r\n".utf8)).write(to: file)
+            let manager = FileManager.default
+            try manager.setAttributes([.posixPermissions: 0o640,
+                                       .creationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: file.path)
+            let marker = Data("fixture".utf8)
+            XCTAssertEqual(marker.withUnsafeBytes { bytes in
+                unsafe setxattr(file.path, "user.lilo.fixture", bytes.baseAddress, bytes.count, 0, 0)
+            }, 0)
+            let base = try vault.read("Note.md")
+            _ = try vault.save("new\nline\n", path: "Note.md", base: base)
+            XCTAssertEqual(try Data(contentsOf: file), Data([0xEF, 0xBB, 0xBF] + Array("new\r\nline\r\n".utf8)))
+            let attrs = try manager.attributesOfItem(atPath: file.path)
+            XCTAssertEqual(attrs[.posixPermissions] as? Int, 0o640)
+            XCTAssertEqual(attrs[.creationDate] as? Date, Date(timeIntervalSince1970: 1_600_000_000))
+            XCTAssertEqual(unsafe getxattr(file.path, "user.lilo.fixture", nil, 0, 0, 0), marker.count)
+        }
+    }
+
     func testOversizedMarkdownIsRejected() throws {
         try withVault { vault in
             try Data(repeating: 65, count: 2 * 1024 * 1024 + 1).write(to: vault.root.appendingPathComponent("Large.md"))

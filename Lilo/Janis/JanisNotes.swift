@@ -121,7 +121,16 @@ struct JanisNotes: Sendable {
         try output.write(contentsOf: bytes)
         if let base {
             guard let source = try? openNote(directory, name), try snapshot(source) == base else { throw Failure.conflict }
-            guard unsafe fcopyfile(source.fileDescriptor, fd, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+            var metadata = stat()
+            guard unsafe fstat(source.fileDescriptor, &metadata) == 0,
+                  fcopyfile(source.fileDescriptor, fd, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+                throw Failure.conflict
+            }
+            var attributes = attrlist()
+            attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+            attributes.commonattr = UInt32(ATTR_CMN_CRTIME)
+            var creation = metadata.st_birthtimespec
+            guard unsafe fsetattrlist(fd, &attributes, &creation, MemoryLayout<timespec>.size, 0) == 0 else {
                 throw Failure.conflict
             }
             try output.synchronize()
