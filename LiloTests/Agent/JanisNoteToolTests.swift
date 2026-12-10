@@ -7,7 +7,7 @@ final class JanisNoteToolTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
-        let notes = JanisNotes(root: root)
+        let notes = JanisNotes(root: root, journal: root.deletingLastPathComponent().appendingPathComponent(root.lastPathComponent + "-journal"))
         let path = "Notes.md"
         let create = UUID()
         let append = UUID()
@@ -19,7 +19,16 @@ final class JanisNoteToolTests: XCTestCase {
         try notes.apply(.append, path: path, text: "addition", operationId: append, base: result)
         XCTAssertThrowsError(try notes.apply(.append, path: path, text: "different", operationId: append, base: result))
         XCTAssertEqual(try notes.read(path), result)
-        XCTAssertTrue(result.text.hasPrefix("original"))
+        XCTAssertEqual(result.text, "original\n\naddition\n")
+        let journal = root.deletingLastPathComponent().appendingPathComponent(root.lastPathComponent + "-journal")
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let namespace = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: journal, includingPropertiesForKeys: nil).first)
+        let record = namespace.appendingPathComponent(append.uuidString + ".json")
+        var pending = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
+        pending["committed"] = false
+        try JSONSerialization.data(withJSONObject: pending).write(to: record)
+        try notes.apply(.append, path: path, text: "addition", operationId: append, base: result)
+        XCTAssertEqual(try notes.read(path), result)
         XCTAssertEqual(result.text.components(separatedBy: "addition").count, 2)
         XCTAssertEqual(notes.search("addition"), [path])
     }

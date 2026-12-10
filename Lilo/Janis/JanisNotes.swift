@@ -20,10 +20,13 @@ struct JanisNotes: Sendable {
     }
 
     let root: URL
+    private let journal: URL
 
     init(root: URL = URL(fileURLWithPath:
-        UserDefaults.standard.string(forKey: "janisVaultRoot") ?? NSHomeDirectory() + "/Vault", isDirectory: true)) {
+        UserDefaults.standard.string(forKey: "janisVaultRoot") ?? NSHomeDirectory() + "/Vault", isDirectory: true),
+         journal: URL = URL(fileURLWithPath: BuildIdentity.appSupportDirectory).appendingPathComponent("NoteOperations")) {
         self.root = root.resolvingSymlinksInPath().standardizedFileURL
+        self.journal = journal
     }
 
     private static let maximumBytes = 2 * 1024 * 1024
@@ -142,28 +145,65 @@ struct JanisNotes: Sendable {
         case create, append
     }
 
+    private struct Receipt: Codable {
+        let path: String
+        let request: Data
+        let expectedPrefix: Data
+        let byteCount: Int
+        var committed: Bool
+    }
+
     func apply(_ mode: WriteMode, path: String, text: String, operationId: UUID, base: Snapshot?) throws {
-        let prefix = "<!-- lilo-note-operation \(operationId.uuidString) "
-        let digest = SHA256.hash(data: Data((mode.rawValue + "\n" + text).utf8))
-        let marker = prefix + digest.description + " -->"
-        guard !text.isEmpty, !text.contains("<!-- lilo-note-operation ") else { throw Failure.unsupported }
+        guard !text.isEmpty else { throw Failure.unsupported }
+        let request = Data(SHA256.hash(data: Data((mode.rawValue + "\n" + text).utf8)))
+        let namespace = SHA256.hash(data: Data(root.path.utf8)).description.split(separator: " ").last ?? ""
+        let folder = journal.appendingPathComponent(String(namespace))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let record = folder.appendingPathComponent(operationId.uuidString + ".json")
+        let lock = unsafe open(record.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
+        guard lock >= 0 else { throw Failure.conflict }
+        defer { close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { throw Failure.conflict }
+
         try withParent(path) { directory, name in
             let current: Snapshot?
             do { current = try snapshot(openNote(directory, name)) } catch Failure.notFound { current = nil }
-            guard current == base else { throw Failure.conflict }
-            if let current, current.text.contains(prefix) {
-                guard current.text.components(separatedBy: .newlines).contains(marker) else { throw Failure.conflict }
-                return
+            if FileManager.default.fileExists(atPath: record.path) {
+                var receipt = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: record))
+                guard receipt.request == request, receipt.path == path else { throw Failure.conflict }
+                if receipt.committed { return }
+                if let current {
+                    let bytes = contents(current.text, base: current, normalize: false)
+                    if bytes.count >= receipt.byteCount,
+                       Data(SHA256.hash(data: bytes.prefix(receipt.byteCount))) == receipt.expectedPrefix {
+                        receipt.committed = true
+                        try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
+                        return
+                    }
+                }
             }
+            guard current == base else { throw Failure.conflict }
+            let bytes: Data
             switch mode {
             case .create:
                 guard current == nil else { throw Failure.conflict }
-                try replace(contents(text + "\n" + marker + "\n", base: nil), directory: directory, name: name, base: nil)
+                bytes = contents(text + "\n", base: nil)
             case .append:
                 guard let current else { throw Failure.notFound }
-                try replace(contents(current.text + "\n" + text + "\n" + marker + "\n", base: current),
-                            directory: directory, name: name, base: current)
+                var existing = contents(current.text, base: current, normalize: false)
+                let addition = "\n" + text + "\n"
+                let block = current.text.contains("\r\n")
+                    ? addition.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
+                    : addition
+                existing.append(contentsOf: block.utf8)
+                bytes = existing
             }
+            var receipt = Receipt(path: path, request: request, expectedPrefix: Data(SHA256.hash(data: bytes)),
+                                  byteCount: bytes.count, committed: false)
+            try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
+            try replace(bytes, directory: directory, name: name, base: current)
+            receipt.committed = true
+            try JSONEncoder().encode(receipt).write(to: record, options: .atomic)
         }
     }
 
