@@ -103,6 +103,41 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
+    func testTwoConnectionsPlanningOnOneRevisionConfirmExactlyOneBatch() async throws {
+        let first = try AgentTestClient(path: socketURL)
+        let second = try AgentTestClient(path: socketURL)
+        _ = await first.initialize(name: "Codex")
+        _ = await second.initialize(name: "Codex")
+        let coordinator = try XCTUnwrap(context.sessionPersistenceCoordinator)
+        let profileId = space.profileId
+        let spaceId = space.id
+        coordinator.setSidebarDragActive(true, in: window)
+        defer { coordinator.setSidebarDragActive(false, in: window) }
+        let call: @Sendable (AgentTestClient, String) async -> (isError: Bool, code: String?, nextStep: String?) = { client, name in
+            let reply = await client.callTool("folder_create", ["spaceId": spaceId.uuidString, "name": name])
+            return (reply.isError, reply.meta["lilo/errorCode"] as? String, reply.meta["lilo/nextStep"] as? String)
+        }
+        let firstCall = Task { await call(first, "First") }
+        let secondCall = Task { await call(second, "Second") }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while coordinator.waitingStructureBatches < 2, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(coordinator.waitingStructureBatches, 2)
+        let before = try coordinator.structureRevisions(for: [spaceId], inProfile: profileId)
+        coordinator.setSidebarDragActive(false, in: window)
+        let firstReply = await firstCall.value
+        let secondReply = await secondCall.value
+        let replies = [firstReply, secondReply]
+        XCTAssertEqual(replies.filter { !$0.isError }.count, 1)
+        let rejected = try XCTUnwrap(replies.first { $0.isError })
+        XCTAssertEqual(rejected.code, "conflict")
+        XCTAssertEqual(rejected.nextStep, "Load the current tab list.".localized)
+        let after = try coordinator.structureRevisions(for: [spaceId], inProfile: profileId)
+        XCTAssertEqual(try XCTUnwrap(after[spaceId]).committed, try XCTUnwrap(before[spaceId]).committed + 1)
+    }
+
     func testUndoRejectsDifferentConnectionAndRestoresArchiveBatch() async throws {
         let client = try AgentTestClient(path: socketURL)
         let other = try AgentTestClient(path: socketURL)

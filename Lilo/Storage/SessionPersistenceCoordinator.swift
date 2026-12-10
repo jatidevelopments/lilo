@@ -13,6 +13,7 @@ final class SessionPersistenceCoordinator {
         let live: SessionPersistence.SaveDedupKey?
     }
     private let draggingWindows = NSHashTable<MainWindowController>.weakObjects()
+    private(set) var waitingStructureBatches = 0
     private var reservedSpaces: Set<UUID> = []
     private let dbManager: DatabaseManager
     private let liveStore: (UUID) -> SessionPersistence?
@@ -76,7 +77,11 @@ final class SessionPersistenceCoordinator {
         archives: () -> [TabArchive.Entry] = { [] },
         publish: () -> Void
     ) async throws {
-        try await waitForSidebarDrag()
+        do {
+            waitingStructureBatches += 1
+            defer { waitingStructureBatches -= 1 }
+            try await waitForSidebarDrag()
+        }
         let spaceIds = Set(expected.keys)
         try withStructureReservation(spaces: spaceIds) {
             for (spaceId, revision) in expected {
