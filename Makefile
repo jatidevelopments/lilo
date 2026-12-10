@@ -482,11 +482,11 @@ public-suffix-list:
 app: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug
 
-## Install the release app to /Applications/Lilo.app, replacing the DMG's copy
+## Install the release app to /Applications/Lilo Janis.app, backing up the previous app and data
 install: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh release install
 
-## Install the debug app to ~/Applications/Lilo.app
+## Install the debug app to ~/Applications/Lilo Janis Debug.app
 install-debug: vt-build $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
 	@scripts/build-app.sh debug install
 

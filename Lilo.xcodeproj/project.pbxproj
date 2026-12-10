@@ -191,6 +191,7 @@
 		45C687DAF80040E33ADDF7DA /* ConversationHost+AgentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2665FEE39425256AE0B072 /* ConversationHost+AgentReadiness.swift */; };
 		4634C9C3F1B87AA9D7376C41 /* ChromiumSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588DBF129A3AEF2628F2FA6C /* ChromiumSessionTests.swift */; };
 		468791E265F6262978E3127A /* TabShareBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C35045AF7887F095CC9BBAF /* TabShareBridgeHandlerTests.swift */; };
+		46E5598E50A6F7B63B23E2A7 /* fr.arouillard.lilo.janis.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = B7033504F78A6CFD9815AA9F /* fr.arouillard.lilo.janis.power.plist */; };
 		478DF92B2DE96A37675787C7 /* WebstoreInstallHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 192FFA8D4A9C55A709558A7A /* WebstoreInstallHandler.swift */; };
 		47A6D45F5A6403F743D60062 /* TabArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2058C60D712964A86B869B1D /* TabArchive.swift */; };
 		4914B8F46DE28B83AC7723F0 /* SearchBridgeHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14320C179015732A2B1775D /* SearchBridgeHandlerTests.swift */; };
@@ -347,7 +348,6 @@
 		7D7988BEE1D150754F30CDF8 /* PermissionRequestQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C5A63DD73D3B6D7E5BB7E77 /* PermissionRequestQueueTests.swift */; };
 		7D81D60A5B7DA9670FABD089 /* ScreenCaptureStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35EC083831FA1D9DD747B556 /* ScreenCaptureStream.swift */; };
 		7E4FCDF1B58FE4DD7EE9C9EF /* ChromiumCookieDecryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F11F1968C823B36B2C3E1E /* ChromiumCookieDecryptor.swift */; };
-		7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */; };
 		7F037B2D5FF6AEFA959E4B61 /* MainWindowController+Share.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30EDFB2CB546C251266256D5 /* MainWindowController+Share.swift */; };
 		7F73EE8AB55D354FB5F03354 /* MetricKitArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA5C09EA60F8F9CBD6797AB /* MetricKitArchive.swift */; };
 		7F8B1F61DD28138B750F2C28 /* ACPAgentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BD3748AA09C2E7BCA38654D /* ACPAgentReadiness.swift */; };
@@ -475,7 +475,6 @@
 		A55AD6F840C547249732BB86 /* EyeDropperBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7AB20A14BE4C555CF965097 /* EyeDropperBridgeTests.swift */; };
 		A5B48A385009044EEE3E630C /* MenuValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9D2C3A98A2424ABB5BB417 /* MenuValidationTests.swift */; };
 		A605B230A2455C95017CE63B /* HarnessDefinition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B339380C5D542BEFA8692BD /* HarnessDefinition.swift */; };
-		A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = B325E86E7858E5725C968570 /* fr.arouillard.lilo.power.plist */; };
 		A68A9C12CDC7AE222658DA72 /* WKSecurityOrigin+PermissionKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C30864516C6565D3FC915A /* WKSecurityOrigin+PermissionKey.swift */; };
 		A6BA2034D8B1BF7D0915BB07 /* BrowserContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 502A94CAA975A5A19D0F37A7 /* BrowserContext.swift */; };
 		A709BC82F5507A4AF5DF8E39 /* StartupMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95FBBE6257717CF53BCEF12A /* StartupMetrics.swift */; };
@@ -729,6 +728,7 @@
 		F6D0CDCA83211D878D6A1688 /* ConversationCheckpointsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59353B06598D5A5042D487B5 /* ConversationCheckpointsTests.swift */; };
 		F6E180E6F296B9D456F8A805 /* PrivateSpaceExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3249054A8F9E2EAF249E9E /* PrivateSpaceExtensionTests.swift */; };
 		F74D503D437E73FA67D69B66 /* LiloApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6A6689EE553343432ACFBDE /* LiloApplication.swift */; };
+		F768D77065DE205C859A41E1 /* fr.arouillard.lilo.janis.debug.power.plist in CopyFiles */ = {isa = PBXBuildFile; fileRef = 3086897F1674FB27963B6597 /* fr.arouillard.lilo.janis.debug.power.plist */; };
 		F7B9EE05E7EBA9F1779B1607 /* ChromeContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E81F713437F0CE95A4D96CD /* ChromeContractTests.swift */; };
 		F7CD3961DCB13983DAF4FFC0 /* TabShareSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CABDDC5FC76317C0127F6041 /* TabShareSessionController.swift */; };
 		F7D88088F0B54DE9BB6B9DA2 /* MainWindowController+Input.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D45D8E559247BAE6A0BB6C /* MainWindowController+Input.swift */; };
@@ -792,8 +792,8 @@
 			dstPath = Contents/Library/LaunchDaemons;
 			dstSubfolderSpec = 1;
 			files = (
-				7EA21D493A741378EF5E63F6 /* fr.arouillard.lilo.debug.power.plist in CopyFiles */,
-				A64959CBAD4CBC8044A915C5 /* fr.arouillard.lilo.power.plist in CopyFiles */,
+				F768D77065DE205C859A41E1 /* fr.arouillard.lilo.janis.debug.power.plist in CopyFiles */,
+				46E5598E50A6F7B63B23E2A7 /* fr.arouillard.lilo.janis.power.plist in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -954,6 +954,7 @@
 		2F55389E4BB74A48A7D401AF /* SerialBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialBridgeTests.swift; sourceTree = "<group>"; };
 		2FBE55C0191E89E62DEEB282 /* SystemLidActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemLidActions.swift; sourceTree = "<group>"; };
 		2FF05AB748547BD3BD8AAB65 /* InspectorCDP.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = InspectorCDP.js; sourceTree = "<group>"; };
+		3086897F1674FB27963B6597 /* fr.arouillard.lilo.janis.debug.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.janis.debug.power.plist; sourceTree = "<group>"; };
 		30EDFB2CB546C251266256D5 /* MainWindowController+Share.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Share.swift"; sourceTree = "<group>"; };
 		31225BFF2EAF62103657F932 /* WebSocketBridgeHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketBridgeHandler.swift; sourceTree = "<group>"; };
 		3170C27328CFE61A80381A78 /* BrowserImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserImporter.swift; sourceTree = "<group>"; };
@@ -1341,7 +1342,6 @@
 		AE1C1A77F1C3408FD1C89D61 /* WebKitGapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKitGapTests.swift; sourceTree = "<group>"; };
 		AE1DEF333D02A932AD84ED0A /* BridgeRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeRouterTests.swift; sourceTree = "<group>"; };
 		AEBB7A5A6633D26F9EAC4A0E /* TestProfileIds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestProfileIds.swift; sourceTree = "<group>"; };
-		AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.debug.power.plist; sourceTree = "<group>"; };
 		AF9B73AA345818CD0EFCCBBE /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
 		AFD652B78BA32D43AFE8B58E /* HoldToQuitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoldToQuitTests.swift; sourceTree = "<group>"; };
 		AFFBFB96C3A2AA0F60FC069D /* NativeStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStrings.swift; sourceTree = "<group>"; };
@@ -1352,7 +1352,6 @@
 		B25951CBE4CBEC185444C6F2 /* MainWindowController+Spaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Spaces.swift"; sourceTree = "<group>"; };
 		B274578453814908AD5E85D1 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		B310F7870A7643AB204D0135 /* MainWindowController+MainMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+MainMenu.swift"; sourceTree = "<group>"; };
-		B325E86E7858E5725C968570 /* fr.arouillard.lilo.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.power.plist; sourceTree = "<group>"; };
 		B372698E19B945C1C6562A90 /* GapRouterStoreProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GapRouterStoreProviderTests.swift; sourceTree = "<group>"; };
 		B43C78D49F2BC47EFB89A214 /* SidebarDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarDiff.swift; sourceTree = "<group>"; };
 		B45064E061C0179A0E09E79D /* DocumentPiPControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPiPControllerTests.swift; sourceTree = "<group>"; };
@@ -1366,6 +1365,7 @@
 		B6967F93609CA6CFA4D08BB2 /* ChromeContentCompat.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ChromeContentCompat.js; sourceTree = "<group>"; };
 		B6A6689EE553343432ACFBDE /* LiloApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiloApplication.swift; sourceTree = "<group>"; };
 		B6CF8BC122165D6C530F812A /* ChromeMasquerade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChromeMasquerade.swift; sourceTree = "<group>"; };
+		B7033504F78A6CFD9815AA9F /* fr.arouillard.lilo.janis.power.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = fr.arouillard.lilo.janis.power.plist; sourceTree = "<group>"; };
 		B7179F5D93FCC4DC7B23730D /* ApplicationsMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsMover.swift; sourceTree = "<group>"; };
 		B71BAB8475AC387E93B89428 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = pl.lproj/Localizable.strings; sourceTree = "<group>"; };
 		B7D0D72D3B4482E29CD68F32 /* BridgeEventCoalescerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeEventCoalescerTests.swift; sourceTree = "<group>"; };
@@ -2451,8 +2451,8 @@
 		A1A486096BE3D8A33016206B /* LiloPowerHelper */ = {
 			isa = PBXGroup;
 			children = (
-				AF174A69E20B976CAC9392BA /* fr.arouillard.lilo.debug.power.plist */,
-				B325E86E7858E5725C968570 /* fr.arouillard.lilo.power.plist */,
+				3086897F1674FB27963B6597 /* fr.arouillard.lilo.janis.debug.power.plist */,
+				B7033504F78A6CFD9815AA9F /* fr.arouillard.lilo.janis.power.plist */,
 				8C59BD19569C28D371A40FB5 /* main.swift */,
 			);
 			path = LiloPowerHelper;
@@ -3898,7 +3898,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = fr.arouillard.lilo.mcp;
+				PRODUCT_BUNDLE_IDENTIFIER = fr.arouillard.lilo.janis.mcp;
 				PRODUCT_NAME = "lilo-mcp";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -3968,7 +3968,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.Debug.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.power.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.janis.power.plist;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -3978,11 +3978,11 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LILO_APP_NAME = "Lilo Debug";
+				LILO_APP_NAME = "Lilo Janis Debug";
 				LILO_BUNDLE_ID_SUFFIX = .debug;
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
-				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.janis$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
 				SDKROOT = macosx;
 				SWIFT_STRICT_MEMORY_SAFETY = YES;
@@ -4000,7 +4000,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = fr.arouillard.lilo.mcp;
+				PRODUCT_BUNDLE_IDENTIFIER = fr.arouillard.lilo.janis.mcp;
 				PRODUCT_NAME = "lilo-mcp";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -4018,7 +4018,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.power-helper";
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.janis.power-helper";
 				PRODUCT_NAME = LiloPowerHelper;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -4032,7 +4032,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Lilo/Lilo.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.debug.power.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = fr.arouillard.lilo.janis.debug.power.plist;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"Vendor\"",
@@ -4042,10 +4042,10 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LILO_APP_NAME = Lilo;
+				LILO_APP_NAME = "Lilo Janis";
 				OTHER_LDFLAGS = "$(inherited) -lc++ -Wl,-headerpad,0x200";
 				OTHER_SWIFT_FLAGS = "$(inherited) -Werror StrictMemorySafety";
-				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo$(LILO_BUNDLE_ID_SUFFIX)";
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.janis$(LILO_BUNDLE_ID_SUFFIX)";
 				PRODUCT_NAME = Lilo;
 				SDKROOT = macosx;
 				SWIFT_STRICT_MEMORY_SAFETY = YES;
@@ -4162,7 +4162,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.power-helper";
+				PRODUCT_BUNDLE_IDENTIFIER = "fr.arouillard.lilo.janis.power-helper";
 				PRODUCT_NAME = LiloPowerHelper;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
