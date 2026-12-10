@@ -196,9 +196,10 @@ extension MainWindowController {
         }
     }
 
-    private func moveReservedItem(
+    // janis: A durable agent batch reuses the native transfer while holding the reservation.
+    func moveReservedItem(
         _ kind: TabTreeItem.Kind, id: UUID, from sourceSpace: Space, to targetSpace: Space,
-        coordinator: SessionPersistenceCoordinator, spaceManager: SpaceManager
+        coordinator: SessionPersistenceCoordinator, spaceManager: SpaceManager, committed: Bool = false
     ) throws {
         let sourceSpaceId = sourceSpace.id
         let targetSpaceId = targetSpace.id
@@ -212,7 +213,7 @@ extension MainWindowController {
             )
         }
 
-        syncActiveBrowserState()
+        if !committed { syncActiveBrowserState() }
         let tabIds: [UUID]
         switch kind {
         case .tab:
@@ -282,7 +283,7 @@ extension MainWindowController {
         }
 
         browserRuntimeCoordinator.applyRuntimeProjection(from: changes, currentSpaceOnly: true)
-        emitBrowserChange(changes)
+        if committed { emitBrowserChangeToAllWindows(changes) } else { emitBrowserChange(changes) }
         context.agentControl.refreshControlledTabs()
 
         guard let sourceState = changes.states.first(where: { $0.spaceId == sourceSpaceId }),
@@ -294,7 +295,9 @@ extension MainWindowController {
         // involving one only persists the other side.
         let persistsSource = !sourceSpace.isPrivate && !context.unreadableSpaceIds.contains(sourceSpaceId)
         let persistsTarget = !targetSpace.isPrivate && !context.unreadableSpaceIds.contains(targetSpaceId)
-        if !persistsSource || !persistsTarget {
+        if committed {
+            // The profile transaction already saved both sides.
+        } else if !persistsSource || !persistsTarget {
             if persistsSource {
                 try coordinator.persistSpaceTabState(sourceState.state, spaceId: sourceSpaceId, inProfile: sourceSpace.profileId)
             }

@@ -146,3 +146,8 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `SessionPersistenceCoordinator` reserviert beim Space-Wechsel eines Tabs oder Ordners Quelle und Ziel. Der Batch-Schreibpfad nutzt dieselbe Koordination.
 - Je Profil speichert SQLite die Space-Revisionen und die Vorzustände eines Batches in derselben Transaktion wie die Tab-Bäume. Der synchrone GRDB-Aufruf kehrt nach dem Commit zurück. Für Struktur-Batches synchronisiert SQLite den WAL beim Commit mit `synchronous=FULL`. Normale Sitzungssicherungen behalten Lilos bisherige Einstellung.
 - Die Sidebar meldet Drag-Beginn und Drag-Ende. Der Batch-Schreibpfad wartet bis zu zehn Sekunden und prüft danach die Revision im Speicher und in SQLite. Der Wiederöffnungstest vergleicht 30 Tabs in vier Space-Tab-Bäumen nach erzwungenem Rollback und Commit.
+
+## Phase 2 · Ordnen-Werkzeuge (R-A2)
+
+- `tabs_move` speichert Quell- und Ziel-Spaces desselben Profils in einer Transaktion und verwendet die native Tab-Verschiebung.
+- `space_create` entfällt: Die Koordination erfasst Tab-Zustände in der Profildatenbank, während Space-Metadaten separat gespeichert werden.

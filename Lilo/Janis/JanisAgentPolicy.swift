@@ -17,7 +17,7 @@ enum JanisAgentPolicy {
         "gif_creator": .input, "devtools_command": .input, "devtools_events": .input,
         "cookies": .input, "network_mock": .input, "emulate": .input, "performance": .input,
         "run": .input, "browser_batch": .input, "flow_start": .input, "flow_save": .input, "flow_run": .input,
-        "tabs_create_mcp": .structure, "tabs_close_mcp": .structure, "switch_profile": .structure,
+        "tabs_move": .structure, "tabs_create_mcp": .structure, "tabs_close_mcp": .structure, "switch_profile": .structure,
         "reset_profile": .structure, "select_browser": .structure, "switch_browser": .structure
     ]
 
@@ -50,7 +50,6 @@ enum JanisAgentPolicy {
         if !own && name == "network_response", arguments["har"] as? Bool == true {
             throw AgentToolError("HAR export is unavailable outside your own area")
         }
-
     }
 
     static func requiresConsent(_ level: Level, profile: Profile) -> Bool {

@@ -25,8 +25,8 @@ final class BrowserRuntimeCoordinator {
     }
 
     @discardableResult
-    func apply(_ command: BrowserCommand) throws -> BrowserChangeSet {
-        if shouldSyncActiveBrowserState(before: command) {
+    func apply(_ command: BrowserCommand, structureCommitted: Bool = false) throws -> BrowserChangeSet {
+        if !structureCommitted, shouldSyncActiveBrowserState(before: command) {
             syncActiveBrowserState()
         }
         let changes = try browserStateStore.mutate(command)
@@ -41,7 +41,7 @@ final class BrowserRuntimeCoordinator {
             break
         }
         emitBrowserChange(changes)
-        scheduleSave()
+        if !structureCommitted { scheduleSave() }
         return changes
     }
 

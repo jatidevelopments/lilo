@@ -1988,6 +1988,17 @@
 		"selectRow": "{title} auswählen"
 	},
 	"native": {
+		"Open a Lilo window.": "Öffne ein Lilo-Fenster.",
+		"Destination Space is unavailable": "Ziel-Space ist nicht verfügbar",
+		"Supply unique tab IDs.": "Gib eindeutige Tab-IDs an.",
+		"Destination folder is unavailable": "Zielordner ist nicht verfügbar",
+		"Tabs can only move within their profile": "Tabs können nur innerhalb ihres Profils verschoben werden",
+		"Choose a destination in the same profile.": "Wähle ein Ziel im selben Profil.",
+		"The sidebar is busy": "Die Seitenleiste ist beschäftigt",
+		"Retry after the sidebar drag ends.": "Versuche es nach dem Ziehen erneut.",
+		"The tab list changed": "Die Tab-Liste hat sich geändert",
+		"Load the current tab list.": "Aktuelle Tab-Liste laden.",
+		"Tab is unavailable": "Tab ist nicht verfügbar",
 		"Personal": "Privat",
 		"Work": "Arbeit",
 		"Disposable": "Wegwerf",

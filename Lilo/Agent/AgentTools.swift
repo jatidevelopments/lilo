@@ -9,6 +9,11 @@ enum AgentTools {
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
+        tool("tabs_move", "Move tabs within a profile.", [
+            "tabIds": ["type": "array", "items": ["type": "integer"]],
+            "spaceId": prop("string", "Destination Space ID."),
+            "folderId": prop("string", "Optional destination folder ID.")
+        ], required: ["tabIds", "spaceId"]),
         tool("tabs_list", "List accessible Spaces, profiles and tabs.", [:]),
         // janis: Export via the same AppKit print operation as Print Page.
         tool("page_pdf", "Save the target page as an A4 PDF in Downloads/lilo.", ["tabId": prop("integer", "Target tab ID.")], required: ["tabId"]),
@@ -243,6 +248,8 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "tabs_move":
+            return [.text(json(try await control.janisMoveTabs(arguments, session: session)))]
         case "tabs_list":
             let spaces = control.janisVisibleSpaces(session).map { space, tabs -> [String: Any] in
                 var entry: [String: Any] = [

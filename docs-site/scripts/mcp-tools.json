@@ -1,4 +1,5 @@
 {
+  "tabs_move": "Moves tabs to a Space or folder in the same profile and returns the committed batch ID.",
   "page_pdf": "Prints the target page to an A4 PDF in Downloads/lilo and returns the file path.",
   "tabs_list": "Lists accessible Spaces and tabs across profiles in Whole Browser mode.",
   "tabs_context_mcp": "Lists the tabs of the agent's folder (its tab group), and can create the folder with an empty tab when it does not exist yet.",

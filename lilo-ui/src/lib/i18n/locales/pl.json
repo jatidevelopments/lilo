@@ -1988,6 +1988,17 @@
 		"selectRow": "Zaznacz {title}"
 	},
 	"native": {
+		"Open a Lilo window.": "Open a Lilo window.",
+		"Destination Space is unavailable": "Destination Space is unavailable",
+		"Supply unique tab IDs.": "Supply unique tab IDs.",
+		"Destination folder is unavailable": "Destination folder is unavailable",
+		"Tabs can only move within their profile": "Tabs can only move within their profile",
+		"Choose a destination in the same profile.": "Choose a destination in the same profile.",
+		"The sidebar is busy": "The sidebar is busy",
+		"Retry after the sidebar drag ends.": "Retry after the sidebar drag ends.",
+		"The tab list changed": "The tab list changed",
+		"Load the current tab list.": "Load the current tab list.",
+		"Tab is unavailable": "Tab is unavailable",
 		"Personal": "Prywatny",
 		"Work": "Praca",
 		"Disposable": "Jednorazowy",

@@ -528,7 +528,7 @@ final class MainWindowController: NSWindowController {
     }
 
     @discardableResult
-    func applyBrowserCommand(_ command: BrowserCommand) throws -> BrowserChangeSet {
+    func applyBrowserCommand(_ command: BrowserCommand, structureCommitted: Bool = false) throws -> BrowserChangeSet {
         // A terminal closed for good takes its saved screen along, shown or not.
         var closingTerminal: UUID?
         if case let .closeTab(_, tabId) = command, tabManager.tab(for: tabId)?.kind == .terminal { closingTerminal = tabId }
@@ -544,7 +544,7 @@ final class MainWindowController: NSWindowController {
         if case let .deleteFolderWithTabs(spaceId, folderId) = command {
             deletedTabs = (spaceId, Set(context.browserState.space(id: spaceId)?.spaceTab.tabIds(inFolder: folderId) ?? []))
         }
-        let changes = try browserRuntimeCoordinator.apply(command)
+        let changes = try browserRuntimeCoordinator.apply(command, structureCommitted: structureCommitted)
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
         if let deletedTabs {
             if let host = context.windows.windows(showing: deletedTabs.spaceId).first {
