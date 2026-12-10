@@ -103,25 +103,32 @@ struct SpaceTabStateStore: Sendable {
         guard !ids.isEmpty, ids.count == ordered.count, ids == Set(batch.revisions.keys) else {
             throw StructureWriteError.mismatchedSpaces
         }
-        try dbPool.write { db in
-            try db.execute(
-                sql: "INSERT INTO janisStructureBatches (id, owner, committedAt) VALUES (?, ?, ?)",
-                arguments: [batch.id.uuidString, batch.owner, Date()]
-            )
-            for entry in ordered {
-                let revision = try Self.structureRevision(on: db, spaceId: entry.spaceId)
-                guard revision == batch.revisions[entry.spaceId] else {
-                    throw StructureWriteError.staleSpace(entry.spaceId)
-                }
+        try dbPool.writeWithoutTransaction { db in
+            let previousMode = try Int.fetchOne(db, sql: "PRAGMA synchronous") ?? 2
+            try db.execute(sql: "PRAGMA synchronous = FULL")
+            // If resetting fails, the connection stays in the safer (slower) mode.
+            defer { try? db.execute(sql: "PRAGMA synchronous = \(previousMode)") }
+            try db.inTransaction {
                 try db.execute(
-                    sql: """
-                    INSERT INTO janisStructureBatchSpaces (batchId, spaceId, previousState, previousRevision)
-                    VALUES (?, ?, (SELECT state FROM spaceTabStates WHERE spaceId = ?), ?)
-                    """,
-                    arguments: [batch.id.uuidString, entry.spaceId.uuidString, entry.spaceId.uuidString, revision]
+                    sql: "INSERT INTO janisStructureBatches (id, owner, committedAt) VALUES (?, ?, ?)",
+                    arguments: [batch.id.uuidString, batch.owner, Date()]
                 )
+                for entry in ordered {
+                    let revision = try Self.structureRevision(on: db, spaceId: entry.spaceId)
+                    guard revision == batch.revisions[entry.spaceId] else {
+                        throw StructureWriteError.staleSpace(entry.spaceId)
+                    }
+                    try db.execute(
+                        sql: """
+                        INSERT INTO janisStructureBatchSpaces (batchId, spaceId, previousState, previousRevision)
+                        VALUES (?, ?, (SELECT state FROM spaceTabStates WHERE spaceId = ?), ?)
+                        """,
+                        arguments: [batch.id.uuidString, entry.spaceId.uuidString, entry.spaceId.uuidString, revision]
+                    )
+                }
+                try Self.writeManyOn(db: db, states: ordered)
+                return .commit
             }
-            try Self.writeManyOn(db: db, states: ordered)
         }
     }
 
