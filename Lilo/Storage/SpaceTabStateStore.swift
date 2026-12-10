@@ -264,7 +264,7 @@ extension SpaceTabStateStore {
     struct CheckpointSpace: Codable, Sendable {
         let id: UUID
         let state: SpaceTabState
-        var metadata: Space? = nil
+        var metadata: Space?
     }
 
     func recoveryCheckpoint(for spaceId: UUID, now: Date = Date()) throws -> (state: SpaceTabState, date: Date)? {
