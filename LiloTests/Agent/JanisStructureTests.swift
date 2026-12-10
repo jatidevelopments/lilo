@@ -157,6 +157,23 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(repeated.meta["lilo/errorCode"] as? String, "conflict")
     }
 
+    func testUndoRejectsRevokedFolderAccessInAStillVisibleSpace() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let session = try XCTUnwrap(control.sessions.first { $0.clientName == "Codex" })
+        session.profileId = space.profileId
+        let destination = try control.agentSpace(in: space.profileId).space
+        let created = await client.callTool("folder_create", ["spaceId": destination.id.uuidString, "name": "Unshared"])
+        XCTAssertFalse(created.isError, created.text)
+        let batchId = try structureBatchID(created.text)
+        context.settingsStore?.set(control.janisScopeKey(session), value: "own")
+        XCTAssertTrue(control.janisVisibleSpaces(session).contains { $0.0.id == destination.id })
+        let reply = await client.callTool("batch_undo", ["batchId": batchId])
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertTrue(context.browserState.structuralProjection(forSpace: destination.id)?.folders
+            .contains { $0.name == "Unshared" } == true)
+    }
+
     func testUndoReportsConflictAfterFolderChanges() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")

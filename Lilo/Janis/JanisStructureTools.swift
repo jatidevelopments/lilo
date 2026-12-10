@@ -149,6 +149,13 @@ extension AgentControl {
                             guard var current = context.browserState.spaceTabState(forSpace: entry.spaceId) else {
                                 throw Self.janisStructureConflict
                             }
+                            if !self.janisWholeBrowser(session) {
+                                let folders = Set(session.folders.values)
+                                guard entry.before.tree.janisExcludingFolders(folders)
+                                    == entry.after.tree.janisExcludingFolders(folders) else {
+                                    throw Self.janisStructureConflict
+                                }
+                            }
                             current.tree = try Self.janisUndoTree(before: entry.before.tree, after: entry.after.tree, current: current.tree)
                             let original = SpaceTab(spaceId: entry.spaceId, state: entry.before)
                             for tabId in original.index.tabIds {
@@ -694,6 +701,18 @@ extension AgentControl {
 }
 
 private extension StoredSidebarTree {
+    func janisExcludingFolders(_ allowed: Set<UUID>) -> Self {
+        func excluding(_ nodes: [StoredSidebarNode]) -> [StoredSidebarNode] {
+            nodes.compactMap { node in
+                guard case var .folder(folder) = node else { return node }
+                guard !allowed.contains(folder.id) else { return nil }
+                folder.children = excluding(folder.children)
+                return .folder(folder)
+            }
+        }
+        return .init(pinned: excluding(pinned), unpinned: excluding(unpinned), bookmarked: excluding(bookmarked))
+    }
+
     var janisTabs: [StoredTab] {
         func tabs(_ node: StoredSidebarNode) -> [StoredTab] {
             switch node {
