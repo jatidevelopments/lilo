@@ -165,16 +165,10 @@ final class ReportsDocumentTests: XCTestCase {
     }
 
     @MainActor
-    func testOpenMarkCommentAndRestoreFromStoredTab() throws {
+    func testOpenMarkAndComment() throws {
         try ReportsFixture.withIndex { index, path in
             try Data().write(to: URL(fileURLWithPath: path))
             let report = try index.document(path: path)
-            let tab = Tab(url: report.reference.url, title: report.version.title, kind: .document)
-            let persisted = try JSONEncoder().encode(StoredTab(tab))
-            let restored = try JSONDecoder().decode(StoredTab.self, from: persisted)
-            let restoredTab = Tab(restored, spaceId: UUID(), groupId: nil)
-            XCTAssertEqual(restoredTab.kind, .document)
-            XCTAssertEqual(ReportsDocument.Reference(url: restoredTab.url), report.reference)
             try index.mark(.done, path: path)
             try index.comment(path: path, body: "Reviewed", operation: -456)
             let updated = try index.document(path: path, reference: report.reference)

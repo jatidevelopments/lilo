@@ -97,51 +97,51 @@ extension ReportsIndex {
 
     func document(path: String, reference: ReportsDocument.Reference?, preferredFamily: String? = nil,
                   db: borrowing Connection) throws -> ReportsDocument {
-            guard let family = try families(db).first(where: {
-                if let id = reference?.id ?? preferredFamily { return $0.id == id }
-                return $0.paths.contains(path)
-            }) else { throw reference == nil ? Failure.notFound : Failure.conflict }
-            let live = try Self.rows(db, "SELECT path,hash FROM docs WHERE shown=1") {
-                (Self.string($0, 0), Self.string($0, 1))
+        guard let family = try families(db).first(where: {
+            if let id = reference?.id ?? preferredFamily { return $0.id == id }
+            return $0.paths.contains(path)
+        }) else { throw reference == nil ? Failure.notFound : Failure.conflict }
+        let live = try Self.rows(db, "SELECT path,hash FROM docs WHERE shown=1") {
+            (Self.string($0, 0), Self.string($0, 1))
+        }
+        let entries: [Entry]
+        if let reference {
+            entries = family.entries.filter { $0.hash == reference.version && (!$0.hash.isEmpty || $0.path == reference.path) }
+        } else {
+            let key = live.first(where: { $0.0 == path })?.1
+            let preferred = family.entries.first { $0.hash == key && (!$0.hash.isEmpty || $0.path == path) }
+            entries = (preferred.map { [$0] } ?? []) + family.entries.filter { $0 != preferred }
+        }
+        let selection = entries.lazy.compactMap { entry -> (Entry, URL, Bool)? in
+            let candidates = [path, entry.path] + family.paths
+            for candidate in candidates where live.contains(where: {
+                $0.0 == candidate && $0.1 == entry.hash && (!entry.hash.isEmpty || candidate == entry.path)
+            }) {
+                let file = URL(fileURLWithPath: candidate)
+                if Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, false) }
             }
-            let entries: [Entry]
-            if let reference {
-                entries = family.entries.filter { $0.hash == reference.version && (!$0.hash.isEmpty || $0.path == reference.path) }
-            } else {
-                let key = live.first(where: { $0.0 == path })?.1
-                let preferred = family.entries.first { $0.hash == key && (!$0.hash.isEmpty || $0.path == path) }
-                entries = (preferred.map { [$0] } ?? []) + family.entries.filter { $0 != preferred }
-            }
-            let selection = entries.compactMap { entry -> (Entry, URL, Bool)? in
-                let candidates = [path, entry.path] + family.paths
-                for candidate in candidates where live.contains(where: {
-                    $0.0 == candidate && $0.1 == entry.hash && (!entry.hash.isEmpty || candidate == entry.path)
-                }) {
-                    let file = URL(fileURLWithPath: candidate)
-                    if Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, false) }
-                }
-                if let file = snapshotURL(entry.hash), Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, true) }
-                return nil
-            }.first
-            guard let (entry, file, snapshot) = selection else {
-                throw reference == nil ? Failure.notFound : Failure.conflict
-            }
-            let version = ReportsDocument.Version(hash: entry.hash, date: entry.date, title: entry.title)
-            let id = family.id
-            let status = family.status(at: entry.date)
-            let marks = family.paths.map { _ in "?" }.joined(separator: ",")
-            let arguments = family.paths.map(Value.text)
-            let comments = try Self.rows(db, "SELECT substr(body,1,length(body)) FROM comments WHERE path IN (\(marks)) ORDER BY created,id", arguments) {
-                Self.string($0, 0)
-            }
-            let share = try Self.rows(db, "SELECT id,key,mode FROM shares WHERE family=? AND hash=? AND revoked=0",
-                                      [.text(id), .text(version.hash)]) { row in
-                let token = Self.string(row, 0)
-                return Self.string(row, 2) == "bundle" ? "https://share.neuralune.com/p/\(token)/index.html"
-                    : "https://share.neuralune.com/v#\(token).\(Self.string(row, 1))"
-            }.first
-            return .init(reference: .init(id: id, path: reference?.path ?? (snapshot ? entry.path : file.path), version: version.hash), version: version,
-                         file: file, snapshot: snapshot, status: status, comments: comments, share: share)
+            if let file = snapshotURL(entry.hash), Self.isFile(file), Self.matchesVersion(file, hash: entry.hash) { return (entry, file, true) }
+            return nil
+        }.first
+        guard let (entry, file, snapshot) = selection else {
+            throw reference == nil ? Failure.notFound : Failure.conflict
+        }
+        let version = ReportsDocument.Version(hash: entry.hash, date: entry.date, title: entry.title)
+        let id = family.id
+        let status = family.status(at: entry.date)
+        let marks = family.paths.map { _ in "?" }.joined(separator: ",")
+        let arguments = family.paths.map(Value.text)
+        let comments = try Self.rows(db, "SELECT substr(body,1,length(body)) FROM comments WHERE path IN (\(marks)) ORDER BY created,id", arguments) {
+            Self.string($0, 0)
+        }
+        let share = try Self.rows(db, "SELECT id,key,mode FROM shares WHERE family=? AND hash=? AND revoked=0",
+                                  [.text(id), .text(version.hash)]) { row in
+            let token = Self.string(row, 0)
+            return Self.string(row, 2) == "bundle" ? "https://share.neuralune.com/p/\(token)/index.html"
+                : "https://share.neuralune.com/v#\(token).\(Self.string(row, 1))"
+        }.first
+        return .init(reference: .init(id: id, path: reference?.path ?? (snapshot ? entry.path : file.path), version: version.hash), version: version,
+                     file: file, snapshot: snapshot, status: status, comments: comments, share: share)
     }
 
     static func matchesVersion(_ data: Data, hash: String) -> Bool {
