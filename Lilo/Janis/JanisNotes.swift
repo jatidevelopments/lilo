@@ -100,7 +100,7 @@ struct JanisNotes: Sendable {
         let original = try file(path)
         var coordinationError: NSError?
         var result: Result<T, Error> = .failure(Failure.conflict)
-        NSFileCoordinator().coordinate(writingItemAt: original, options: .forReplacing, error: &coordinationError) { coordinated in
+        unsafe NSFileCoordinator().coordinate(writingItemAt: original, options: .forReplacing, error: &coordinationError) { coordinated in
             result = Result {
                 guard coordinated.standardizedFileURL.path == original.path, try file(path).path == original.path else { throw Failure.conflict }
                 return try operation(original)
