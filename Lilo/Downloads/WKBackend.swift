@@ -249,6 +249,15 @@ final class WKBackend: NSObject {
         }
     }
 
+    nonisolated static func agentFilenameIsValid(_ filename: String, in directory: URL) -> Bool {
+        guard !filename.isEmpty, filename != ".", filename != "..",
+              filename == (filename as NSString).lastPathComponent,
+              !filename.contains("/"), !filename.contains("\\"), !filename.utf8.contains(0) else { return false }
+        let root = directory.standardizedFileURL.resolvingSymlinksInPath()
+        let destination = root.appendingPathComponent(filename, isDirectory: false)
+        return destination.standardizedFileURL.deletingLastPathComponent().path == root.path
+    }
+
     /// Resolves a filename to a path in the given directory that neither exists nor is `reserved`.
     nonisolated static func resolveDestination(for suggestedFilename: String, in directory: URL, reserved: Set<String> = [], agent: Bool = false) -> URL {
         let destination = directory.appendingPathComponent(suggestedFilename)
@@ -300,8 +309,12 @@ extension WKBackend: WKDownloadDelegate {
         // In-flight files may not exist yet: skipping their paths keeps two downloads of one name apart.
         let agent = await MainActor.run { agentDownloads[download] != nil }
         let rejected = await MainActor.run {
-            guard agent, let error = originRejection(for: download, url: response.url)
-                ?? Self.agentResponseError(response) else { return false }
+            guard agent else { return false }
+            let directory = resolvedDownloadsFolder(downloadsFolderProvider())
+            let invalidName = AgentToolError("Download response is unsupported", code: "unsupported")
+            let filenameError = Self.agentFilenameIsValid(suggestedFilename, in: directory) ? nil : invalidName
+            guard let error = originRejection(for: download, url: response.url)
+                ?? Self.agentResponseError(response) ?? filenameError else { return false }
             approvedOrigins.removeValue(forKey: download)
             agentDownloads.removeValue(forKey: download)?.resume(throwing: error)
             return true

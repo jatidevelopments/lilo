@@ -112,6 +112,14 @@ final class JanisDownloadTests: AgentToolTestCase {
         }
     }
 
+    func testDownloadFilenameMustBeOnePathComponent() {
+        let directory = FileManager.default.temporaryDirectory
+        for invalid in ["", ".", "..", "../file", "nested/file", "nested\\file", "/file", "file/"] {
+            XCTAssertFalse(WKBackend.agentFilenameIsValid(invalid, in: directory), invalid)
+        }
+        XCTAssertTrue(WKBackend.agentFilenameIsValid("notes.pdf", in: directory))
+    }
+
     func testDownloadF2UsesDashTwoForReservedName() {
         let folder = FileManager.default.temporaryDirectory
         let reserved = folder.appendingPathComponent("file.zip").path
