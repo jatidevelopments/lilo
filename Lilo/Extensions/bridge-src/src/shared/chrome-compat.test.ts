@@ -337,7 +337,7 @@ describe('the view chrome hands out for WebKit own properties', () => {
         onMessage: { addListener: (listener: (message: unknown) => void) => messages.push(listener) },
         onDisconnect: { addListener: (listener: () => void) => disconnects.push(listener) },
         postMessage(message: unknown) { posted.push(message); },
-        disconnect() {},
+        disconnect() { for (const listener of disconnects) listener(); },
       };
     };
     (globalThis as any).chrome = { runtime };
@@ -352,15 +352,28 @@ describe('the view chrome hands out for WebKit own properties', () => {
     assert.deepEqual(opened, [CHANNEL_HOST, 'com.example.host?lilo']);
   });
 
-  it('reports the port error as lastError while onDisconnect listeners run', () => {
+  it('disconnects on the error packet and reports lastError only during the event', () => {
     const { chrome, disconnects, messages } = nativeRuntime();
     const port = chrome.runtime.connectNative('com.example.host');
-    let seen: unknown;
-    port.onDisconnect.addListener(() => { seen = chrome.runtime.lastError; });
+    const seen: unknown[] = [];
+    port.onDisconnect.addListener(() => {
+      seen.push(chrome.runtime.lastError);
+      assert.throws(() => port.postMessage('late'), { message: 'Attempting to use a disconnected port object' });
+    });
     messages[0]({ liloNativePortError: 'Specified native messaging host not found.' });
+    assert.deepEqual(seen, [{ message: 'Specified native messaging host not found.' }]);
     disconnects[0]();
-    assert.deepEqual(seen, { message: 'Specified native messaging host not found.' });
+    assert.equal(seen.length, 1);
     assert.equal(chrome.runtime.lastError, undefined);
+  });
+
+  it('does not deliver onDisconnect after closing its own native port', () => {
+    const { chrome } = nativeRuntime();
+    const port = chrome.runtime.connectNative('com.example.host');
+    let fired = false;
+    port.onDisconnect.addListener(() => { fired = true; });
+    port.disconnect();
+    assert.equal(fired, false);
   });
 
   it('answers each host message to keep the worker running and hands it on', () => {

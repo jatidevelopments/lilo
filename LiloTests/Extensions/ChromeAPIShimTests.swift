@@ -467,6 +467,83 @@ final class ChromeAPIShimTests: XCTestCase {
         XCTAssertEqual(rounds, "done")
     }
 
+    func testExecuteScriptRejectsDiscardedTabsWithoutStoppingWorker() async throws {
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type: text/html"], Data("<title>Script target</title>".utf8))
+        }
+        let browserContext = try await TemporaryBrowserContext()
+        defer { browserContext.tearDown() }
+        let (window, registry) = try browserContext.makeExtensionWindow()
+        let base = "http://127.0.0.1:\(server.port)"
+        let discarded = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(base)/discarded")))
+        let live = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "\(base)/live")))
+        await pollUntil(timeout: 10) { window.tabManager.engineTab(for: live.id)?.currentTitle == "Script target" }
+        window.tabManager.discardEngine(discarded.id)
+        let folder = try writeExtension([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Script target","version":"1.0","action":{},
+             "background":{"service_worker":"sw.js"},"permissions":["tabs","scripting"],"host_permissions":["http://127.0.0.1/*"]}
+            """,
+            "sw.js": """
+            (async () => {
+              const tabs = await chrome.tabs.query({});
+              const discarded = tabs.find(tab => tab.url?.endsWith('/discarded'));
+              const live = tabs.find(tab => tab.url?.endsWith('/live'));
+              const script = tab => ({target: {tabId: tab.id, frameIds: [0]}, func: () => document.title});
+              const expected = 'Cannot access contents of the page. Extension manifest must request permission to access the respective host.';
+              const rejected = await chrome.scripting.executeScript(script(discarded)).then(() => false, error => error.message === expected);
+              const callback = await new Promise(resolve => {
+                chrome.scripting.executeScript(script(discarded), result => {
+                  resolve(result === undefined && chrome.runtime.lastError?.message === expected);
+                });
+              });
+              const [{result}] = await chrome.scripting.executeScript(script(live));
+              await chrome.action.setTitle({title: [discarded.discarded, rejected, callback, result].join(' | ')});
+            })();
+            """
+        ])
+        try await registry.load(from: folder)
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+        let context = try XCTUnwrap(registry.context(for: id))
+        _ = await registry.backgrounds.load(id)
+        await pollUntil(timeout: 10) { context.action(for: nil)?.label != "Script target" }
+        XCTAssertEqual(context.action(for: nil)?.label, "true | true | true | Script target")
+        XCTAssertNil(window.tabManager.engineTab(for: discarded.id))
+    }
+
+    func testNativePortFailureScopesLastErrorAndLocalCloseIsSilent() async throws {
+        let registry = try makeTestExtensionRegistry(in: tempDir)
+        try await registry.load(from: try writeExtension([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Native port","version":"1.0","action":{},
+             "background":{"service_worker":"sw.js"},"permissions":["nativeMessaging"]}
+            """,
+            "sw.js": """
+            const closed = chrome.runtime.connectNative('com.example.lilo_test_missing');
+            let selfDisconnect = false;
+            closed.onDisconnect.addListener(() => { selfDisconnect = true; });
+            closed.disconnect();
+            const remote = chrome.runtime.connectNative('com.example.lilo_test_missing');
+            remote.onDisconnect.addListener(() => {
+              let late;
+              try { remote.postMessage('late'); } catch (error) { late = error.message; }
+              const during = chrome.runtime.lastError?.message;
+              queueMicrotask(() => chrome.action.setTitle({
+                title: [during, late, String(chrome.runtime.lastError), selfDisconnect].join(' | ')
+              }));
+            });
+            remote.postMessage('early');
+            """
+        ]))
+        let id = try XCTUnwrap(registry.loadedExtensions.first?.id)
+        let context = try XCTUnwrap(registry.context(for: id))
+        _ = await registry.backgrounds.load(id)
+        await pollUntil(timeout: 10) { context.action(for: nil)?.label != "Native port" }
+        XCTAssertEqual(context.action(for: nil)?.label, [
+            "Specified native messaging host not found.", "Attempting to use a disconnected port object", "undefined", "false"
+        ].joined(separator: " | "))
+    }
+
     /// A script `executeScript` injects runs the content compat: `tabs.sendMessage` tells its listener from none,
     /// and `insertCSS` reaches the frame named.
     func testScriptedContentScriptsAnswerAsChrome() async throws {

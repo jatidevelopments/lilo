@@ -87,6 +87,7 @@ private final class NativePort {
     var pendingError: String?
     private let isMarked: Bool
     private var isOpen: Bool
+    private var isFailing = false
 
     init(_ port: WKWebExtension.MessagePort, isMarked: Bool) {
         self.port = port
@@ -95,6 +96,7 @@ private final class NativePort {
     }
 
     func receive(_ message: Any?) {
+        guard !isFailing else { return }
         let marks = message as? [String: Any]
         let isOpening = !isOpen && marks?[ExtensionNativeMessaging.portOpenedKey] != nil
         let isKeepAlive = isMarked && marks?[ExtensionNativeMessaging.portKeepAliveKey] != nil
@@ -104,8 +106,14 @@ private final class NativePort {
     }
 
     func fail(_ message: String) {
+        guard !isFailing else { return }
         guard isOpen else { pendingError = message; return }
-        if isMarked { port?.sendMessage([ExtensionNativeMessaging.portErrorKey: message], completionHandler: nil) }
-        port?.disconnect()
+        isFailing = true
+        guard isMarked else { port?.disconnect(); return }
+        // The receiving wrapper disconnects after it reads the error. A native disconnect here can
+        // overtake the posted message, leaving the listener without runtime.lastError.
+        port?.sendMessage([ExtensionNativeMessaging.portErrorKey: message]) { [weak port] error in
+            if error != nil { port?.disconnect() }
+        }
     }
 }

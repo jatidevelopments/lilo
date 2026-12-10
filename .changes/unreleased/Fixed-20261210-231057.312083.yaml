@@ -1,0 +1,3 @@
+kind: Fixed
+body: Reject script injection into discarded tabs as Chrome does and preserve native messaging errors through port disconnect.
+time: 2026-12-10T23:10:57.312083+01:00

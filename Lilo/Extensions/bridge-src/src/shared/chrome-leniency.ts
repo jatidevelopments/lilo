@@ -467,7 +467,24 @@ export const scriptingPatches: Record<string, Patch> = {
     return callbackify(async () => {
       if (injection?.target !== undefined) await refuseOwnPages(await targetURLs(namespace, injection.target, injection.injectImmediately === true));
       const files = Array.isArray(injection?.files) && injection.files.length > 0;
-      return original.call(namespace, files ? { ...injection, files: withContentCompat(injection.files, injection.world) } : injection);
+      try {
+        return await original.call(namespace, files ? { ...injection, files: withContentCompat(injection.files, injection.world) } : injection);
+      } catch (error) {
+        const message = (error as Error)?.message;
+        const tabId = injection?.target?.tabId;
+        if (typeof tabId !== 'number' ||
+            (message !== 'Invalid call to scripting.executeScript(). Could not execute script on this tab.' &&
+             message !== 'Invalid call to scripting.executeScript(). This extension does not have access to this tab.')) throw error;
+        const tab = await bridgeChrome().tabs.get(tabId).catch(() => undefined);
+        if (tab?.url?.startsWith('chrome://')) throw new Error('Cannot access a chrome:// URL');
+        if (!tab && message.endsWith('Could not execute script on this tab.')) throw new Error(`No tab with id: ${tabId}`);
+        // Chrome keeps a discarded tab's URL in tabs.get but has no document to authorize the injection against.
+        if (tab?.discarded) throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.');
+        if (message.endsWith('This extension does not have access to this tab.') && tab?.url) {
+          throw new Error(`Cannot access contents of url "${tab.url}". Extension manifest must request permission to access this host.`);
+        }
+        throw error;
+      }
     }, callback);
   },
   insertCSS: styleSheet(false),
@@ -508,7 +525,6 @@ export function nativeMessagingAsChrome(runtime: any): Record<PropertyKey, unkno
       if (application === CHANNEL_HOST) return runtime.connectNative(application);
       // `?` never appears in a host name: Lilo strips the mark and knows this port is served here.
       const port = runtime.connectNative(`${application}?lilo`);
-      let error: string | undefined;
       let disconnected = false;
       const served = {
         name: port.name,
@@ -520,24 +536,28 @@ export function nativeMessagingAsChrome(runtime: any): Record<PropertyKey, unkno
           port.postMessage(message);
         },
         disconnect: () => {
+          if (disconnected) return;
           disconnected = true;
           port.disconnect();
         },
       };
       port.onMessage.addListener((message: any) => {
+        if (disconnected) return;
         if (typeof message?.liloNativePortError === 'string') {
-          error = message.liloNativePortError;
+          // Close from the error packet itself so WebKit cannot tear down the port before its error arrives.
+          served.disconnect();
+          withLastError(message.liloNativePortError, () => served.onDisconnect.dispatch(served));
           return;
         }
         // WebKit counts only the worker's own posts as port activity: answering each host message, which Lilo drops,
         // keeps the worker, and so its host, running while the host talks.
-        if (!disconnected) port.postMessage({ liloNativePortKeepAlive: true });
+        port.postMessage({ liloNativePortKeepAlive: true });
         served.onMessage.dispatch(message, served);
       });
       port.onDisconnect.addListener(() => {
+        if (disconnected) return;
         disconnected = true;
-        if (error === undefined) served.onDisconnect.dispatch(served);
-        else withLastError(error, () => served.onDisconnect.dispatch(served));
+        served.onDisconnect.dispatch(served);
       });
       port.postMessage({ liloNativePortOpened: true });
       return served;
