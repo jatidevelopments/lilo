@@ -64,6 +64,24 @@ final class ReportsDocumentTests: XCTestCase {
         }
     }
 
+    func testDocumentAndSearchUseEarliestDateForIdenticalContent() throws {
+        try ReportsFixture.withIndex { index, path in
+            try Data().write(to: URL(fileURLWithPath: path))
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "UPDATE docs SET mtime=10")
+                try ReportsIndex.run(db, "INSERT INTO versions VALUES(?, 'ab1234', 1, 'Report', 1)", [.text(path)])
+                try ReportsIndex.run(db, "INSERT INTO state VALUES(?, NULL, 5)", [.text(path)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'Report','forecast')", [.text(path)])
+            }
+            let hit = try XCTUnwrap(index.search("forecast").first)
+            let document = try index.resolveDocument(id: hit.family.id)
+            XCTAssertEqual(document.version.date, 1)
+            XCTAssertEqual(document.version.date, hit.family.date)
+            XCTAssertEqual(document.status, "done")
+            XCTAssertEqual(document.status, hit.family.status)
+        }
+    }
+
     @MainActor
     func testMissingHTMLResourcesAreCountedOnceAndStayWithinRoot() throws {
         try ReportsFixture.withIndex { index, _ in
