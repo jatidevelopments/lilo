@@ -295,7 +295,7 @@ enum AgentTools {
                 size += data.count
                 hash.update(data: data)
             }
-            return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+            return (size, hash.finalize().map { unsafe String(format: "%02x", $0) }.joined())
         }.value
         guard let id = item.id else { throw AgentToolError("Download ID unavailable", code: "unclear_outcome") }
         return ["downloadId": id, "status": item.state.rawValue, "path": path,

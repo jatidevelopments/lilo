@@ -411,7 +411,7 @@ extension AgentControl {
         }
         let count = spaceTab.tabIds(inFolder: folderId).count
         guard count == 0 else {
-            throw AgentToolError(String(format: "Folder contains %lld tabs.".localized, Int64(count)), code: "conflict",
+            throw AgentToolError(unsafe String(format: "Folder contains %lld tabs.".localized, Int64(count)), code: "conflict",
                                  nextStep: "Move or archive the tabs first.".localized)
         }
         return .deleteFolder(spaceId: spaceId, folderId: folderId)
@@ -721,10 +721,10 @@ extension AgentControl {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             janisRules.reload("")
         } catch {
-            return String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64(1))
+            return unsafe String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64(1))
         }
         return janisRules.invalidLine.map {
-            String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64($0))
+            unsafe String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64($0))
         }
     }
 

@@ -527,8 +527,14 @@ final class MainWindowController: NSWindowController {
         ))
     }
 
+    // Janis: one-argument form keeps the upstream method-reference contract (`window.applyBrowserCommand`).
     @discardableResult
-    func applyBrowserCommand(_ command: BrowserCommand, structureCommitted: Bool = false) throws -> BrowserChangeSet {
+    func applyBrowserCommand(_ command: BrowserCommand) throws -> BrowserChangeSet {
+        try applyBrowserCommand(command, structureCommitted: false)
+    }
+
+    @discardableResult
+    func applyBrowserCommand(_ command: BrowserCommand, structureCommitted: Bool) throws -> BrowserChangeSet {
         // A terminal closed for good takes its saved screen along, shown or not.
         var closingTerminal: UUID?
         if case let .closeTab(_, tabId) = command, tabManager.tab(for: tabId)?.kind == .terminal { closingTerminal = tabId }
