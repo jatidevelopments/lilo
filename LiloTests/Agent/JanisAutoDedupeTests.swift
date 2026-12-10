@@ -44,6 +44,22 @@ final class JanisAutoDedupeTests: AgentToolTestCase {
         XCTAssertEqual(context.browserState.durableTab(for: dirty.id)?.tab.isClosed, false)
     }
 
+    func testAutomaticDedupeUsesRedirectDestination() async throws {
+        let server = try await TinyHTTPServer { path in
+            if path.hasPrefix("GET /redirect ") { return ("302 Found", ["Location: /destination"], Data()) }
+            return ("200 OK", ["Content-Type: text/html"], Data("<title>Destination</title>".utf8))
+        }
+        let base = "http://127.0.0.1:\(server.port)"
+        let old = try XCTUnwrap(window.createTabStateFirst(url: URL(string: base + "/destination")))
+        let loaded = await pollUntil { self.context.browserState.liveEngine(forTab: old.id)?.wkWebView.title == "Destination" }
+        XCTAssertTrue(loaded)
+        try XCTUnwrap(context.spaceManager).updateSpace(id: space.id) { $0.autoDedupe = true }
+        let current = try XCTUnwrap(window.createTabStateFirst(url: URL(string: base + "/redirect")))
+        let deduped = await pollUntil { self.context.browserState.durableTab(for: old.id)?.tab.isClosed != false }
+        XCTAssertTrue(deduped)
+        XCTAssertEqual(context.browserState.durableTab(for: current.id)?.tab.url?.path, "/destination")
+    }
+
     func testAutomaticDedupeChecksBeforeUnloadBeforeCommitting() async throws {
         let manager = try XCTUnwrap(context.spaceManager)
         let server = try await TinyHTTPServer { _ in

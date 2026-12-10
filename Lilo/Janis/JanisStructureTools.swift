@@ -585,10 +585,13 @@ extension AgentControl {
                 return left == right ? lhs.id.uuidString < rhs.id.uuidString : left > right
             }
             return ranked.dropFirst().filter { tab in
-                !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
+                let engine = context.browserState.liveEngine(forTab: tab.id)
+                let hasHistory = engine.map { $0.wkWebView.canGoBack || $0.wkWebView.canGoForward }
+                    ?? (liveHost?.interactionState(for: tab.id) != nil)
+                return !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
                     && JanisNotes.path(tab.url) == nil && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
-                    && persistedStates[tab.id] == nil && liveHost?.interactionState(for: tab.id) == nil
-                    && context.browserState.liveEngine(forTab: tab.id)?.isFormDirty != true
+                    && persistedStates[tab.id] == nil && !hasHistory
+                    && engine?.isFormDirty != true
                     && plan.staged.space(id: spaceId)?.spaceTab.protectingFolder(of: tab.id) == nil
             }
         }
