@@ -1988,6 +1988,7 @@
 		"selectRow": "選取 {title}"
 	},
 	"native": {
+		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",
 		"Move or archive the tabs first.": "Move or archive the tabs first.",

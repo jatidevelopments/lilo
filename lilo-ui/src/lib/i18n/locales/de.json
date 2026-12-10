@@ -1988,6 +1988,7 @@
 		"selectRow": "{title} auswählen"
 	},
 	"native": {
+		"Choose tabs from one persistent profile.": "Wähle Tabs aus demselben dauerhaften Profil.",
 		"Enter a folder name.": "Gib einen Ordnernamen ein.",
 		"Folder contains %lld tabs.": "Ordner enthält %lld Tabs.",
 		"Move or archive the tabs first.": "Verschiebe oder archiviere zuerst die Tabs.",

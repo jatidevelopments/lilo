@@ -1,4 +1,5 @@
 {
+  "tabs_close": "Closes a set of tabs in one profile and returns the committed batch ID.",
   "folder_create": "Creates a folder and returns its ID and the committed batch ID.",
   "folder_rename": "Renames an existing folder in its Space.",
   "folder_delete": "Deletes an empty folder. Move or archive its tabs first if it contains any.",

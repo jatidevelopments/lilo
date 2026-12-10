@@ -164,7 +164,8 @@ extension MainWindowController {
     /// `undoable: false` neither records the tab for Cmd+Shift+T nor shows the undo toast; batch
     /// closes use it and record their own entries so a single toast can undo them all.
     /// `askingPage: false` skips the page's beforeunload handler, for a close no one is there to confirm.
-    func closeTabStateFirst(id: UUID, undoable: Bool = true, askingPage: Bool = true) {
+    // janis: A committed close still runs the native runtime and surface cleanup.
+    func closeTabStateFirst(id: UUID, undoable: Bool = true, askingPage: Bool = true, structureCommitted: Bool = false) {
         guard confirmTerminalClose(id: id, undoable: undoable) else { return }
         // A page with a beforeunload handler gets to object first: WebKit runs the confirm panel
         // and comes back through tabDidRequestClose when the user leaves.
@@ -190,10 +191,10 @@ extension MainWindowController {
         let previousActiveTabId = tabManager.activeOpenTabId
         let isBlankNewTab = tabContext.tab.kind == .web && tabContext.tab.url == nil && !tabContext.tab.isPinned && !tabContext.tab.isBookmarked
         let isLastOpenTabInSpace = tabManager.openTabs.count == 1
-        let shouldOpenReplacementNewTab = isLastOpenTabInSpace && !isBlankNewTab
+        let shouldOpenReplacementNewTab = !structureCommitted && isLastOpenTabInSpace && !isBlankNewTab
 
         let connectionOwnsSpace = context.agentControl.sessions.contains { $0.isolatedSpaceId == spaceId }
-        if isLastOpenTabInSpace, !connectionOwnsSpace, context.spaceManager?.space(with: spaceId)?.isPrivate == true {
+        if !structureCommitted, isLastOpenTabInSpace, !connectionOwnsSpace, context.spaceManager?.space(with: spaceId)?.isPrivate == true {
             do {
                 try deleteSpace(id: spaceId)
             } catch {
@@ -204,7 +205,7 @@ extension MainWindowController {
 
         // Agents open their tabs in their own folders, so a blank tab there would only sit unused: the
         // window moves to its neighbour, and with no agent connected the bar leaves the space out.
-        if isLastOpenTabInSpace, case let agentsSpaceIds = context.settingsStore?.agentsSpaceIds ?? [],
+        if !structureCommitted, isLastOpenTabInSpace, case let agentsSpaceIds = context.settingsStore?.agentsSpaceIds ?? [],
            connectionOwnsSpace || agentsSpaceIds.contains(spaceId),
            let neighbour = context.spaceManager?.spaces.last(where: { !agentsSpaceIds.contains($0.id) && !$0.isPrivate }) {
             _ = try? applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id))
@@ -216,11 +217,11 @@ extension MainWindowController {
 
         // The last blank tab of a space stays put: other spaces may still hold tabs, and closing
         // the window here would quit the app.
-        if isLastOpenTabInSpace && isBlankNewTab { return }
+        if !structureCommitted && isLastOpenTabInSpace && isBlankNewTab { return }
 
         do {
             let recorded = undoable && recordClosedTabForRestore(id: id)
-            let changes = try applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id))
+            let changes = try applyBrowserCommand(.closeTab(spaceId: spaceId, tabId: id), structureCommitted: structureCommitted)
             tabManager.discardPreparedTabRuntime(for: id)
             readerModeTabs.remove(id)
             if recorded { announceUndoableClose(of: tabContext.tab) }
@@ -228,7 +229,7 @@ extension MainWindowController {
             if id == previousActiveTabId, !shouldOpenReplacementNewTab,
                let next = freeTab(preferring: changes.changedState?.state.activeTabId) {
                 tabManager.activateTabRuntime(id: next)
-            } else if shouldOpenReplacementNewTab || id == previousActiveTabId {
+            } else if !structureCommitted && (shouldOpenReplacementNewTab || id == previousActiveTabId) {
                 // Without a replacement, every other tab is on screen in another window.
                 openBlankTabWithCommandBar()
                 return

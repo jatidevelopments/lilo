@@ -15,6 +15,9 @@ enum AgentTools {
              ["spaceId": prop("string", "Space ID."), "folderId": prop("string", "Folder ID."), "name": prop("string", "New folder name.")], required: ["spaceId", "folderId", "name"]),
         tool("folder_delete", "Delete an empty folder.",
              ["spaceId": prop("string", "Space ID."), "folderId": prop("string", "Folder ID.")], required: ["spaceId", "folderId"]),
+        tool("tabs_close", "Close tabs within one profile.", [
+            "tabIds": ["type": "array", "items": ["type": "integer"]]
+        ], required: ["tabIds"]),
         tool("tabs_move", "Move tabs within a profile.", [
             "tabIds": ["type": "array", "items": ["type": "integer"]],
             "spaceId": prop("string", "Destination Space ID."),
@@ -256,6 +259,8 @@ enum AgentTools {
             return [.text(json(["path": path.path]))]
         case "folder_create", "folder_rename", "folder_delete":
             return [.text(json(try await control.janisFolderChange(name, arguments, session: session)))]
+        case "tabs_close":
+            return [.text(json(try await control.janisCloseTabs(arguments, session: session)))]
         case "tabs_move":
             return [.text(json(try await control.janisMoveTabs(arguments, session: session)))]
         case "tabs_list":

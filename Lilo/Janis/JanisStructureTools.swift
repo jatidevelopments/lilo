@@ -187,3 +187,61 @@ extension AgentControl {
         return .deleteFolder(spaceId: spaceId, folderId: folderId)
     }
 }
+
+extension AgentControl {
+    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+        guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
+        guard let numbers = arguments["tabIds"] as? [Int], !numbers.isEmpty, Set(numbers).count == numbers.count else {
+            throw AgentToolError("Supply unique tab IDs.".localized, code: "unsupported")
+        }
+        let targets = try numbers.map { number -> (Space, Tab) in
+            guard let (space, tab, _) = janisTarget(number, session: session) else { throw janisMissingTabs(session) }
+            return (space, tab)
+        }
+        guard let profileId = targets.first?.0.profileId,
+              targets.allSatisfy({ !$0.0.isPrivate && $0.0.profileId == profileId }) else {
+            throw AgentToolError("Choose tabs from one persistent profile.".localized, code: "conflict")
+        }
+        let spaceIds = Set(targets.map { $0.0.id })
+        let expected = try coordinator.structureRevisions(for: spaceIds, inProfile: profileId)
+        let batchId = UUID()
+        do {
+            try await coordinator.persistStructureBatch(
+                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
+                prepare: {
+                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
+                    }
+                    let staged = BrowserStateStore()
+                    for id in spaceIds {
+                        guard let snapshot = context.browserState.space(id: id) else { throw self.janisMissingTabs(session) }
+                        staged.storeSpace(id: id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
+                    }
+                    for (space, tab) in targets {
+                        try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
+                    }
+                    return staged.persistableSpaceTabStates()
+                },
+                publish: {
+                    for (space, tab) in targets {
+                        if let host = context.windows.windows(showing: space.id).first {
+                            host.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false, structureCommitted: true)
+                        } else {
+                            context.browserState.discardParkedEngines([tab.id], spaceId: space.id) { context.discardEngine($0) }
+                            _ = try? commander.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: tab.id), structureCommitted: true)
+                        }
+                    }
+                }
+            )
+        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
+            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
+        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
+                SpaceTabStateStore.StructureWriteError.staleSpace {
+            if numbers.contains(where: { self.janisTarget($0, session: session) == nil }) { throw janisMissingTabs(session) }
+            throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+        }
+        return ["batchId": batchId.uuidString]
+    }
+}

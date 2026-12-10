@@ -56,4 +56,17 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertFalse(deleted.isError, deleted.text)
         XCTAssertNil(context.browserState.space(id: space.id)?.spaceTab.folder(id: folder.id))
     }
+
+    func testTabsCloseRejectsTheWholeListWhenATabIsMissing() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#close")))
+        let number = control.number(for: tab.id)
+        let rejected = await client.callTool("tabs_close", ["tabIds": [number, Int.max]])
+        XCTAssertEqual(rejected.meta["lilo/errorCode"] as? String, "not_found")
+        XCTAssertEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
+        let closed = await client.callTool("tabs_close", ["tabIds": [number]])
+        XCTAssertFalse(closed.isError, closed.text)
+        XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
+    }
 }
