@@ -1586,6 +1586,7 @@
 		"sessionRestored": "La sessione precedente è stata ripristinata dopo una chiusura imprevista."
 	},
 	"sessionRestore": {
+		"checkpoint": "Ripristinato lo stato delle {time}.",
 		"degraded": "Impossibile ripristinare le schede dello spazio {name}. È stata conservata una copia di backup."
 	},
 	"tabShare": {

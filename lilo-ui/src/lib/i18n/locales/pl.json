@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Po nieoczekiwanym zakończeniu przywrócono poprzednią sesję."
 	},
 	"sessionRestore": {
+		"checkpoint": "Przywrócono stan z godziny {time}.",
 		"degraded": "Nie udało się przywrócić kart przestrzeni {name}. Zachowano kopię zapasową."
 	},
 	"tabShare": {

@@ -7,6 +7,7 @@
   import {
     dismissCrashRecoveryBanner,
     dismissSessionRestoreDegradedBanner,
+    getRestoredTime,
     getCrashRecoverySeq,
     getDegradedSpaceName,
     getExtensionDebuggers,
@@ -35,7 +36,11 @@
     if (crashSeq > 0) list.push({ id: "crash", message: t("crashRecovery.sessionRestored") });
     const spaceName = getDegradedSpaceName();
     // Stays until dismissed: unlike the crash notice, this one reports degraded data.
-    if (spaceName !== null) list.push({ id: "degraded", message: t("sessionRestore.degraded", { name: spaceName }) });
+    if (spaceName !== null) {
+      const time = getRestoredTime();
+      const message = time === null ? t("sessionRestore.degraded", { name: spaceName }) : t("sessionRestore.checkpoint", { time });
+      list.push({ id: "degraded", message });
+    }
     for (const { id, name } of getExtensionDebuggers()) {
       list.push({
         id: `debugger-${id}`,

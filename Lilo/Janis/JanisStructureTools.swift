@@ -581,7 +581,7 @@ extension AgentControl {
             let snapshots = try spaces.compactMap { space -> SpaceTabStateStore.CheckpointSpace? in
                 guard !context.unreadableSpaceIds.contains(space.id) else { return nil }
                 let state = try context.browserState.spaceTabState(forSpace: space.id) ?? store.load(spaceId: space.id)
-                return state.map { .init(id: space.id, state: $0) }
+                return .init(id: space.id, state: state ?? .init(activeTabId: nil, activationHistory: [], tree: .empty), metadata: space)
             }
             return try store.saveCheckpoint(snapshots, now: Date(), automatic: automatic)
         }

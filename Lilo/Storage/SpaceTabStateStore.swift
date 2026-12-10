@@ -49,7 +49,7 @@ struct SpaceTabStateStore: Sendable {
     /// Move an unreadable row into `spaceTabStatesQuarantine` and delete the original, so later
     /// saves write fresh state without destroying the evidence. Only the newest `maxQuarantinedRows`
     /// are kept. No-op when the row is absent.
-    func quarantine(spaceId: UUID) throws {
+    func quarantine(spaceId: UUID, restoring state: SpaceTabState? = nil) throws {
         try dbPool.write { db in
             try db.execute(
                 sql: """
@@ -68,6 +68,7 @@ struct SpaceTabStateStore: Sendable {
                 sql: "DELETE FROM spaceTabStatesQuarantine WHERE id NOT IN (SELECT id FROM spaceTabStatesQuarantine ORDER BY id DESC LIMIT ?)",
                 arguments: [Self.maxQuarantinedRows]
             )
+            if let state { try Self.writeManyOn(db: db, states: [(spaceId, state)]) }
         }
     }
 
@@ -263,6 +264,23 @@ extension SpaceTabStateStore {
     struct CheckpointSpace: Codable, Sendable {
         let id: UUID
         let state: SpaceTabState
+        var metadata: Space? = nil
+    }
+
+    func recoveryCheckpoint(for spaceId: UUID, now: Date = Date()) throws -> (state: SpaceTabState, date: Date)? {
+        try dbPool.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT state, createdAt FROM janisCheckpoints WHERE createdAt >= ? ORDER BY createdAt DESC
+                """, arguments: [now.timeIntervalSince1970 - 172_800])
+            for row in rows {
+                let payload: Data = row["state"]
+                guard let entries = try? JSONDecoder().decode([CheckpointSpace].self, from: payload),
+                      let match = entries.first(where: { $0.id == spaceId && $0.metadata?.isPrivate != true }) else { continue }
+                let timestamp: Double = row["createdAt"]
+                return (match.state, Date(timeIntervalSince1970: timestamp))
+            }
+            return nil
+        }
     }
 
     func saveCheckpoint(_ spaces: [CheckpointSpace], now: Date, automatic: Bool) throws -> UUID? {

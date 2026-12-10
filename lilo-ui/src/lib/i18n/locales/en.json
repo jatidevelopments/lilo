@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Your previous session was restored after an unexpected quit."
 	},
 	"sessionRestore": {
+		"checkpoint": "Restored the checkpoint from {time}.",
 		"degraded": "Could not restore the tabs of the Space {name}. A backup copy was kept."
 	},
 	"tabShare": {

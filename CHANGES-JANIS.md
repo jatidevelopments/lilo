@@ -184,3 +184,5 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 - R-B1-F3: BrowserOS öffnet die neueste Sitzung und legt ältere, dort nicht mehr offene URLs im vorhandenen Tab-Archiv ab.
 
 - R-B1-F1: Bei abgelehntem Schlüsselbundzugriff zeigt der Teilimport einen lokalisierten Wiederholhinweis.
+
+- R-B3: Sicherungspunkte enthalten Space-Metadaten. Bei unlesbaren Tab-Daten wird der letzte verfügbare Stand atomar wiederhergestellt, der beschädigte Datensatz bleibt in Quarantäne und Lilo zeigt die Uhrzeit an.

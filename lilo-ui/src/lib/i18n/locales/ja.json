@@ -1586,6 +1586,7 @@
 		"sessionRestored": "予期しない終了の後、前回のセッションを復元しました。"
 	},
 	"sessionRestore": {
+		"checkpoint": "{time} の状態を復元しました。",
 		"degraded": "スペース「{name}」のタブを復元できませんでした。バックアップは保持されています。"
 	},
 	"tabShare": {

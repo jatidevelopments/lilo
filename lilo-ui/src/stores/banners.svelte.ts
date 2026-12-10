@@ -6,6 +6,7 @@ import { extensionActions } from "../lib/bridge/actions";
 
 // Sequence, not a flag: each crash event bumps it so the banner restarts its auto-hide timer.
 let _crashRecoverySeq = $state(0);
+let _restoredTime = $state<string | null>(null);
 let _degradedSpaceName = $state<string | null>(null);
 let _contentPlaceholderTabId = $state<string | null>(null);
 let _contentPlaceholderLockedFolderId = $state<string | null>(null);
@@ -17,6 +18,7 @@ export function initBannersStore(): void {
 	});
 	on("sessionRestoreDegraded", (data) => {
 		_degradedSpaceName = data.spaceName;
+		_restoredTime = data.restoredTime ?? null;
 	});
 	on("contentPlaceholder", (data) => {
 		_contentPlaceholderTabId = data.tabId || null;
@@ -38,6 +40,10 @@ export function dismissCrashRecoveryBanner(): void {
 
 export function getDegradedSpaceName(): string | null {
 	return _degradedSpaceName;
+}
+
+export function getRestoredTime(): string | null {
+	return _restoredTime;
 }
 
 export function dismissSessionRestoreDegradedBanner(): void {

@@ -215,6 +215,24 @@ final class SpaceTabStateStoreTests: XCTestCase {
         XCTAssertGreaterThan(generation(), written)
     }
 
+    func testCorruptSpaceRecoversLatestCheckpointAndKeepsOriginalBytes() throws {
+        let store = SpaceTabStateStore(dbPool: dbPool)
+        let space = Space(name: "Saved", profileId: UUID())
+        let tab = UUID()
+        let state = SpaceTabState(activeTabId: tab, activationHistory: [], tree: .empty)
+        let date = Date()
+        let id = try XCTUnwrap(store.saveCheckpoint([.init(id: space.id, state: state, metadata: space)], now: date, automatic: false))
+        XCTAssertEqual(try store.checkpoint(id)?.first?.metadata?.name, "Saved")
+        let bytes = Data("corrupt".utf8)
+        try insertRow(spaceId: space.id, version: SpaceTabState.currentVersion, codec: "bplist", state: bytes)
+        let recovered = try XCTUnwrap(store.recoveryCheckpoint(for: space.id))
+        XCTAssertEqual(recovered.state, state)
+        XCTAssertEqual(recovered.date.timeIntervalSince1970, date.timeIntervalSince1970, accuracy: 0.001)
+        try store.quarantine(spaceId: space.id, restoring: recovered.state)
+        XCTAssertEqual(try store.load(spaceId: space.id), state)
+        XCTAssertEqual(try quarantinedStates(spaceId: space.id), [bytes])
+    }
+
     func testCorruptBlobQuarantineFlow() throws {
         let spaceId = UUID()
         let corruptBytes = Data("not a plist".utf8)

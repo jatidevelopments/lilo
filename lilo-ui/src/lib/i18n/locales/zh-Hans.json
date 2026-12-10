@@ -1586,6 +1586,7 @@
 		"sessionRestored": "意外退出后，已恢复上次会话。"
 	},
 	"sessionRestore": {
+		"checkpoint": "已恢复 {time} 的状态。",
 		"degraded": "无法恢复空间“{name}”的标签页。已保留备份副本。"
 	},
 	"tabShare": {

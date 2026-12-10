@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Sua sessão anterior foi restaurada após um encerramento inesperado."
 	},
 	"sessionRestore": {
+		"checkpoint": "Estado das {time} restaurado.",
 		"degraded": "Não foi possível restaurar as abas do espaço {name}. Uma cópia de segurança foi mantida."
 	},
 	"tabShare": {

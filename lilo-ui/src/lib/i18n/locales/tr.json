@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Beklenmedik bir çıkışın ardından önceki oturumunuz geri yüklendi."
 	},
 	"sessionRestore": {
+		"checkpoint": "{time} saatindeki durum geri yüklendi.",
 		"degraded": "{name} alanının sekmeleri geri yüklenemedi. Bir yedek kopya saklandı."
 	},
 	"tabShare": {

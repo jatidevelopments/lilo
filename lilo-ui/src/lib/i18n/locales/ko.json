@@ -1586,6 +1586,7 @@
 		"sessionRestored": "예기치 않게 종료된 후 이전 세션이 복원되었습니다."
 	},
 	"sessionRestore": {
+		"checkpoint": "{time}의 상태를 복원했습니다.",
 		"degraded": "{name} 스페이스의 탭을 복원할 수 없습니다. 백업 사본은 보관했습니다."
 	},
 	"tabShare": {

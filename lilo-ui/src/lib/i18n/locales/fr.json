@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Votre session précédente a été restaurée après une fermeture inattendue."
 	},
 	"sessionRestore": {
+		"checkpoint": "État de {time} restauré.",
 		"degraded": "Impossible de restaurer les onglets de l'espace {name}. Une copie de sauvegarde a été conservée."
 	},
 	"tabShare": {

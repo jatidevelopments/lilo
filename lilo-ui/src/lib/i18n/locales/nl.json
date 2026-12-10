@@ -1586,6 +1586,7 @@
 		"sessionRestored": "Je vorige sessie is hersteld na onverwacht stoppen."
 	},
 	"sessionRestore": {
+		"checkpoint": "De status van {time} is hersteld.",
 		"degraded": "De tabbladen van ruimte {name} konden niet worden hersteld. Er is een reservekopie bewaard."
 	},
 	"tabShare": {

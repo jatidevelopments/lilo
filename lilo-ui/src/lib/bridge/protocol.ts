@@ -1119,7 +1119,7 @@ export interface BridgeEventPayloadMap {
 	appIconsLoaded: { icons: { id: string; dataURL: string; seasonalDataURL?: string }[] };
 	// A space's persisted tab state was unreadable at restore: it was quarantined and the space
 	// restored empty. The banner names the space so the user knows what degraded.
-	sessionRestoreDegraded: { spaceName: string };
+	sessionRestoreDegraded: { spaceName: string; restoredTime?: string };
 
 	permissionRequest: BridgePermissionRequestPayload;
 	// The request left the native queue unanswered (its tab closed, or it timed out).

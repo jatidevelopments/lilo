@@ -600,10 +600,20 @@ extension MainWindowController {
             return try restoredSpaceTabState(for: space)
         } catch let error as SpaceTabStateStoreError {
             Self.logger.error("space tab state unreadable for \(space.id.uuidString, privacy: .public), quarantining: \(String(describing: error), privacy: .public)")
-            loggingPersistenceError("spaceTabStates.quarantine[\(space.id.uuidString)]") {
+            do {
                 guard let dbManager = context.dbManager else { throw BrowserContextError.notBootstrapped }
                 let pool = try dbManager.pool(for: space.profileId)
-                try SpaceTabStateStore(dbPool: pool).quarantine(spaceId: space.id)
+                let store = SpaceTabStateStore(dbPool: pool)
+                let checkpoint = space.isPrivate ? nil : try store.recoveryCheckpoint(for: space.id)
+                try store.quarantine(spaceId: space.id, restoring: checkpoint?.state)
+                if let checkpoint {
+                    let time = checkpoint.date.formatted(.dateTime.hour().minute())
+                    bridgeRouter.send(event: "sessionRestoreDegraded", data: ["spaceName": space.name, "restoredTime": time])
+                    return checkpoint.state
+                }
+            } catch {
+                context.unreadableSpaceIds.insert(space.id)
+                context.notifyProfileDatabaseFailure(profileId: space.profileId, error: error)
             }
             bridgeRouter.send(event: "sessionRestoreDegraded", data: ["spaceName": space.name])
         } catch {

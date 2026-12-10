@@ -1586,6 +1586,7 @@
 		"sessionRestored": "意外結束後，已回復先前的工作階段。"
 	},
 	"sessionRestore": {
+		"checkpoint": "已還原 {time} 的狀態。",
 		"degraded": "無法回復空間 {name} 的分頁。已保留備份。"
 	},
 	"tabShare": {
