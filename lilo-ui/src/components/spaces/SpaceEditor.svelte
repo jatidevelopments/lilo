@@ -483,6 +483,13 @@
           />
           <p class="field-hint">{t("spaceEditor.archiveHelper")}</p>
         </div>
+        {#if !editingPrivate}
+          <label class="field-label">
+            <input type="checkbox" checked={s.autoDedupe ?? false}
+              onchange={(event) => updateEditorState({ autoDedupe: event.currentTarget.checked })} />
+            {t("native.Close Duplicate Tabs Automatically")}
+          </label>
+        {/if}
       {/if}
     </div>
 

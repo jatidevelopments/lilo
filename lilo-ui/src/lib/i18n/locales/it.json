@@ -1990,6 +1990,8 @@
 		"selectRow": "Seleziona {title}"
 	},
 	"native": {
+		"Close Duplicate Tabs Automatically": "Close Duplicate Tabs Automatically",
+		"Close Duplicate Tabs": "Close Duplicate Tabs",
 		"Notes": "Notes",
 		"Create Note": "Create Note",
 		"Append to Note": "Append to Note",

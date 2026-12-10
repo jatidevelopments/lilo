@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 extension AgentControl {
     @MainActor
@@ -150,7 +150,7 @@ extension AgentControl {
         return plan.result
     }
 
-    func janisUndoBatch(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+    func janisUndoBatch(_ arguments: [String: Any], session: AgentSession?) async throws -> [String: String] {
         guard let context, let manager = context.spaceManager, let dbManager = context.dbManager,
               let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
@@ -158,8 +158,8 @@ extension AgentControl {
         guard let rawId = arguments["batchId"] as? String, let id = UUID(uuidString: rawId) else {
             throw Self.janisStructureConflict
         }
-        let visible = janisVisibleSpaces(session).map { $0.0 }.filter { !$0.isPrivate }
-        let owner = session.id.uuidString
+        let visible = (session.map { janisVisibleSpaces($0).map { $0.0 } } ?? manager.spaces).filter { !$0.isPrivate }
+        let owner = session?.id.uuidString ?? "janis-local"
         do {
             for profileId in Set(visible.map(\.profileId)) {
                 let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
@@ -177,10 +177,11 @@ extension AgentControl {
                     id: batchId, owner: owner, expected: expected, inProfile: profileId,
                     previous: { previous }, undo: record,
                     prepare: {
-                        guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                        if let session, self.janisStopped || session.janisStopped || session.connection.isClosed {
                             throw AgentToolError("Agent actions are stopped", code: "needs_user")
                         }
-                        guard spaceIds.isSubset(of: Set(self.janisVisibleSpaces(session).map { $0.0.id })) else {
+                        let currentSpaces = session.map { self.janisVisibleSpaces($0).map { $0.0 } } ?? manager.spaces
+                        guard spaceIds.isSubset(of: Set(currentSpaces.filter { !$0.isPrivate }.map(\.id))) else {
                             throw Self.janisStructureConflict
                         }
                         let liveTabs = Self.janisLiveTabs(spaceIds.compactMap {
@@ -190,7 +191,7 @@ extension AgentControl {
                             guard var current = context.browserState.spaceTabState(forSpace: entry.spaceId) else {
                                 throw Self.janisStructureConflict
                             }
-                            if !self.janisWholeBrowser(session) {
+                            if let session, !self.janisWholeBrowser(session) {
                                 let folders = Set(session.folders.values)
                                 guard entry.before.tree.janisExcludingFolders(folders).structure
                                     == entry.after.tree.janisExcludingFolders(folders).structure else {
@@ -527,16 +528,46 @@ extension AgentControl {
         return .deleteFolder(spaceId: spaceId, folderId: folderId)
     }
 
+    func janisAutoDedupe(tabId: UUID, commander: MainWindowController) async throws -> String? {
+        guard let context, let (spaceId, tab) = context.browserState.durableTab(for: tabId),
+              let space = context.spaceManager?.space(with: spaceId), !space.isPrivate,
+              space.autoDedupe == true, tab.kind == .web, let key = Self.janisDedupeKey(tab.url) else { return nil }
+        let tabs = context.browserState.structuralProjection(forSpace: spaceId)?.tabs ?? []
+        let plan = StructurePlan()
+        try janisPlanDedupe(space: space, visibleIds: Set(tabs.filter { $0.kind == .web }.map(\.id)),
+                           matching: key, plan: plan, commander: commander)
+        let result = try await janisCommit(plan, session: nil) {
+            guard let (currentSpaceId, current) = context.browserState.durableTab(for: tabId) else { return false }
+            return currentSpaceId == spaceId && Self.janisDedupeKey(current.url) == key
+                && context.spaceManager?.space(with: spaceId)?.autoDedupe == true
+        }
+        return result["batchId"]
+    }
+
     private func janisPlanDedupe(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
                                  commander: MainWindowController) throws {
-        guard let context, let rawId = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawId),
-              let (space, _) = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate }),
-              let snapshot = context.browserState.space(id: spaceId) else {
+        let visible = janisVisibleSpaces(session)
+        guard let rawId = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawId),
+              let (space, tabs) = visible.first(where: { $0.0.id == spaceId && !$0.0.isPrivate }) else {
+            throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
+        }
+        try janisPlanDedupe(space: space, visibleIds: Set(tabs.map(\.id)), plan: plan, commander: commander)
+    }
+
+    private static func janisDedupeKey(_ url: URL?) -> String? {
+        guard let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+        components.fragment = nil
+        return components.string
+    }
+
+    private func janisPlanDedupe(space: Space, visibleIds: Set<UUID>, matching key: String? = nil,
+                                 plan: StructurePlan, commander: MainWindowController) throws {
+        let spaceId = space.id
+        guard let context, let snapshot = context.browserState.space(id: spaceId) else {
             throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
         }
         let persistedStates = context.windows.activeWindow?.loadPersistedInteractionStates(for: space) ?? [:]
         let liveHost = context.browserState.liveHost(for: spaceId)
-        let visibleIds = Set(janisVisibleSpaces(session).flatMap { $0.1 }.map(\.id))
         try plan.include(space, from: context.browserState)
         let stagedTabs = plan.staged.structuralProjection(forSpace: spaceId)?.tabs ?? []
         let projected = stagedTabs.filter { visibleIds.contains($0.id) && !$0.isClosed }
@@ -544,9 +575,8 @@ extension AgentControl {
         let active = Set(context.windows.windows(showing: spaceId).compactMap { $0.tabManager.activeOpenTabId })
             .union([snapshot.spaceTab.state.activeTabId].compactMap { $0 })
         let candidates = projected.compactMap { tab -> (String, Tab)? in
-            guard let url = tab.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
-            components.fragment = nil
-            return components.string.map { ($0, tab) }
+            guard let urlKey = Self.janisDedupeKey(tab.url), key == nil || urlKey == key else { return nil }
+            return (urlKey, tab)
         }
         let duplicates = Dictionary(grouping: candidates, by: { $0.0 }).values.flatMap { group -> [Tab] in
             let ranked = group.map(\.1).sorted { lhs, rhs in
@@ -556,20 +586,19 @@ extension AgentControl {
             }
             return ranked.dropFirst().filter { tab in
                 !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
-                    && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
+                    && JanisNotes.path(tab.url) == nil && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
                     && persistedStates[tab.id] == nil && liveHost?.interactionState(for: tab.id) == nil
+                    && context.browserState.liveEngine(forTab: tab.id)?.isFormDirty != true
                     && plan.staged.space(id: spaceId)?.spaceTab.protectingFolder(of: tab.id) == nil
             }
         }
         plan.result["closed"] = String(duplicates.count)
         guard !duplicates.isEmpty else { return }
-        try janisPlanClose(["tabIds": duplicates.map { number(for: $0.id) }], session: session, plan: plan,
-                           commander: commander, dedupe: true)
+        try janisPlanClose(duplicates.map { (space, $0) }, plan: plan, commander: commander, dedupe: true)
     }
 
     private func janisPlanClose(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
                                 commander: MainWindowController, dedupe: Bool = false, archive: Bool = false) throws {
-        guard let context else { throw AgentToolError("Open a Lilo window.".localized, code: "needs_user") }
         guard let numbers = arguments["tabIds"] as? [Int], !numbers.isEmpty, Set(numbers).count == numbers.count else {
             throw AgentToolError("Supply unique tab IDs.".localized, code: "unsupported")
         }
@@ -577,6 +606,12 @@ extension AgentControl {
             guard let (space, tab, _) = janisStagedTarget(number, session: session, plan: plan) else { throw janisMissingTabs(session) }
             return (space, tab)
         }
+        try janisPlanClose(targets, plan: plan, commander: commander, dedupe: dedupe, archive: archive)
+    }
+
+    private func janisPlanClose(_ targets: [(Space, Tab)], plan: StructurePlan, commander: MainWindowController,
+                                dedupe: Bool = false, archive: Bool = false) throws {
+        guard let context else { throw AgentToolError("Open a Lilo window.".localized, code: "needs_user") }
         guard let profileId = targets.first?.0.profileId,
               targets.allSatisfy({ !$0.0.isPrivate && $0.0.profileId == profileId }) else {
             throw AgentToolError("Choose tabs from one persistent profile.".localized, code: "conflict")
@@ -621,8 +656,14 @@ extension AgentControl {
                     if archive {
                         return !context.isBusy(context.browserState.runtimeOverlay.applied(to: liveTab), engine: engine)
                     }
-                    return !context.browserState.displayedTabIds.contains(tab.id)
-                        && context.browserState.space(id: liveSpace)?.interactionStates[tab.id] == nil
+                    let current = context.browserState.runtimeOverlay.applied(to: liveTab)
+                    let space = context.browserState.space(id: liveSpace)
+                    return Self.janisDedupeKey(current.url) == Self.janisDedupeKey(tab.url)
+                        && !current.isPinned && !current.isBookmarked && !current.neverSleep && current.customTitle == nil
+                        && !context.browserState.displayedTabIds.contains(tab.id)
+                        && space?.spaceTab.state.activeTabId != tab.id
+                        && space?.spaceTab.protectingFolder(of: tab.id) == nil
+                        && space?.interactionStates[tab.id] == nil
                         && engine?.isFormDirty != true
                 }
             }
@@ -1009,6 +1050,34 @@ extension AgentControl {
             return self.janisTarget(self.number(for: tabId), session: session)?.1.id == tabId
                 && self.janisVisibleSpaces(session).contains { $0.0.id == destination.id }
                 && (self.janisWholeBrowser(session) || folderId.map(session.folders.values.contains) == true)
+        }
+    }
+}
+
+
+extension MainWindowController {
+    func scheduleAutomaticDedupe(_ tabId: UUID) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                guard let batchId = try await context.agentControl.janisAutoDedupe(tabId: tabId, commander: self),
+                      let undoManager = unsafe window?.undoManager else { return }
+                undoManager.registerUndo(withTarget: self) { controller in
+                    Task { @MainActor in
+                        do {
+                            _ = try await controller.context.agentControl.janisUndoBatch(["batchId": batchId], session: nil)
+                        } catch {
+                            guard let window = unsafe controller.window else { return }
+                            let alert = NSAlert()
+                            alert.messageText = error.localizedDescription
+                            alert.beginSheetModal(for: window)
+                        }
+                    }
+                }
+                undoManager.setActionName("Close Duplicate Tabs".localized)
+            } catch {
+                BrowserContext.logger.debug("Automatic dedupe: \(error.localizedDescription, privacy: .private)")
+            }
         }
     }
 }

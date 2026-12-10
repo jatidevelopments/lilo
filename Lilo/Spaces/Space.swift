@@ -13,6 +13,7 @@ struct Space: Sendable, Identifiable {
     var sortOrder: Int
     /// Idle hours before a top-level unpinned tab is archived; 0 never archives.
     var archiveAfterHours = 12
+    var autoDedupe: Bool?
     /// Where the chrome color comes from; `color` stays the base the other modes light or fall back to.
     var colorMode = Space.fixedColorMode
     /// What the chrome is made of: a solid fill, see-through glass, or grain over the color.
@@ -48,6 +49,7 @@ struct Space: Sendable, Identifiable {
             "isPrivate": isPrivate,
             "sortOrder": sortOrder,
             "archiveAfterHours": archiveAfterHours,
+            "autoDedupe": autoDedupe == true,
             "colorMode": colorMode,
             "material": material
         ]

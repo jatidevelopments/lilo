@@ -70,6 +70,7 @@ interface EditorState {
 	profileId: string;
 	spaceId: string;
 	archiveAfterHours: number;
+	autoDedupe?: boolean;
 }
 
 type EditorFields = Omit<EditorState, "open">;
@@ -231,6 +232,7 @@ export function openEditor(id?: string): void {
 		material: space.material ?? "solid",
 		profileId: space.profileId,
 		archiveAfterHours: space.archiveAfterHours ?? 12,
+		autoDedupe: space.autoDedupe ?? false,
 	});
 }
 

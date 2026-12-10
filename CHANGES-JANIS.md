@@ -210,3 +210,4 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 - Phase 4 R-N2 adds Vault search, read and approved create or append tools with operation UUIDs for retries.
 - Phase 4 R-N3 shows matching Vault notes in Command-T and opens them directly as document tabs.
 - Phase 4 R-A5 exposes the visible browser context and ten recent visits from non-private Spaces.
+- Phase 4 R-S3 adds an opt-in Space setting that closes eligible duplicate tabs in an undoable batch when a new tab opens.

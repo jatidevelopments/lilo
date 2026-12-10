@@ -254,6 +254,7 @@ export interface BridgeSpaceSnapshot {
 	sortOrder: number;
 	/** Idle hours before a top-level unpinned tab is archived; 0 never archives. */
 	archiveAfterHours?: number;
+	autoDedupe?: boolean;
 	/** Where the chrome color comes from; `color` is the base the other modes light or fall back to. */
 	colorMode?: SpaceColorMode;
 	/** What the chrome is made of: a solid fill, see-through glass, or grain over the color. */
@@ -807,6 +808,7 @@ export interface BridgeCommandPayloadMap {
 		material?: SpaceMaterial;
 		profileId?: string;
 		archiveAfterHours?: number;
+		autoDedupe?: boolean;
 		newProfileName?: string;
 		newProfileColor?: string;
 	};

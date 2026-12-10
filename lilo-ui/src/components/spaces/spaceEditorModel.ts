@@ -15,6 +15,7 @@ interface EditorFields {
   material: SpaceMaterial;
   profileId: string;
   archiveAfterHours: number;
+  autoDedupe?: boolean;
 }
 
 /** The space's own profile when editing; for a new space the preselected one when it is the
@@ -54,7 +55,7 @@ export function spaceEditorSubmission(
 /** What the editor changed on a Space it edits, or null when nothing; a name is kept until it is not blank. */
 export function spaceEditorUpdate(
   fields: EditorFields,
-  space: { id: string; name: string; icon: string; color: string; colorMode?: SpaceColorMode; material?: SpaceMaterial; archiveAfterHours?: number },
+  space: { id: string; name: string; icon: string; color: string; colorMode?: SpaceColorMode; material?: SpaceMaterial; archiveAfterHours?: number; autoDedupe?: boolean },
 ): BridgeCommandPayloadMap["updateSpace"] | null {
   const update: BridgeCommandPayloadMap["updateSpace"] = { id: space.id };
   const name = fields.name.trim();
@@ -64,5 +65,6 @@ export function spaceEditorUpdate(
   if (fields.colorMode !== (space.colorMode ?? "fixed")) update.colorMode = fields.colorMode;
   if (fields.material !== (space.material ?? "solid")) update.material = fields.material;
   if (fields.archiveAfterHours !== (space.archiveAfterHours ?? 12)) update.archiveAfterHours = fields.archiveAfterHours;
+  if (fields.autoDedupe !== undefined && fields.autoDedupe !== (space.autoDedupe ?? false)) update.autoDedupe = fields.autoDedupe;
   return Object.keys(update).length > 1 ? update : null;
 }

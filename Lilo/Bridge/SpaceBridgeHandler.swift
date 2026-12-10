@@ -110,6 +110,7 @@ final class SpaceBridgeHandler: BridgeHandler {
             let name = message.string("name")
             let icon = message.string("icon")
             let color = message.string("color")
+            let autoDedupe = message.payload["autoDedupe"] as? Bool
             let archiveAfterHours = message.int("archiveAfterHours")
             let colorMode = Self.colorMode(message)
             let material = Self.material(message)
@@ -131,10 +132,11 @@ final class SpaceBridgeHandler: BridgeHandler {
                 } catch {
                     Self.logger.error("Failed to move space \(id.uuidString, privacy: .public) to profile \(profileUUID.uuidString, privacy: .public): \(String(describing: error), privacy: .public)")
                 }
-                guard archiveAfterHours != nil || colorMode != nil || material != nil else { break }
+                guard autoDedupe != nil || archiveAfterHours != nil || colorMode != nil || material != nil else { break }
                 do {
                     try spaceManager.updateSpace(id: id) { space in
                         if let archiveAfterHours { space.archiveAfterHours = archiveAfterHours }
+                        if let autoDedupe, !space.isPrivate { space.autoDedupe = autoDedupe }
                         if let colorMode { space.colorMode = colorMode }
                         if let material { space.material = material }
                     }
@@ -148,6 +150,7 @@ final class SpaceBridgeHandler: BridgeHandler {
                 try spaceManager.updateSpace(id: id) { space in
                     if let icon { space.icon = icon }; if let color { space.color = color }; if let name { space.name = name }
                     if let archiveAfterHours { space.archiveAfterHours = archiveAfterHours }
+                    if let autoDedupe, !space.isPrivate { space.autoDedupe = autoDedupe }
                     if let colorMode { space.colorMode = colorMode }
                     if let material { space.material = material }
                 }

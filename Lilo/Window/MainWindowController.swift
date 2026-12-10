@@ -226,6 +226,7 @@ final class MainWindowController: NSWindowController {
     /// Pages awaiting a tab-share picker choice from the chrome UI, keyed by request id.
     var pendingTabSharePickerRequests: [String: (requester: WKWebView?, wantsAudio: Bool, continuation: CheckedContinuation<TabSharePickerChoice, Never>)] = [:]
     /// Opaque native frame between the content web view and the chrome overlay. Click-through.
+    var pendingBlankTabDedupe: Set<UUID> = []
     var windowFrameView: WindowFrameView?
     /// Under everything while the shown Space is made of glass; the frame above it turns translucent.
     var glassView: NSGlassEffectView?
@@ -551,8 +552,14 @@ final class MainWindowController: NSWindowController {
             deletedTabs = (spaceId, Set(context.browserState.space(id: spaceId)?.spaceTab.tabIds(inFolder: folderId) ?? []))
         }
         let changes = try browserRuntimeCoordinator.apply(command, structureCommitted: structureCommitted)
-        if case let .createTab(_, tab, _) = command, tab.kind == .web {
+        if case let .createTab(spaceId, tab, _) = command, tab.kind == .web {
             context.agentControl.janisScheduleRule(for: tab.id)
+            if let space = context.spaceManager?.space(with: spaceId), !space.isPrivate, space.autoDedupe == true {
+                if tab.url == nil { pendingBlankTabDedupe.insert(tab.id) }
+                else { scheduleAutomaticDedupe(tab.id) }
+            }
+        } else if case let .closeTab(_, tabId) = command {
+            pendingBlankTabDedupe.remove(tabId)
         }
         // A folder deleted with its tabs takes their pages along, or one a window shows stays on screen.
         if let deletedTabs {

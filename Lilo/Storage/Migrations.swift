@@ -96,6 +96,10 @@ enum Migrations {
                 """)
         }
 
+        migrator.registerMigration("janis-space-auto-dedupe") { db in
+            try db.alter(table: "spaces") { $0.add(column: "autoDedupe", .boolean) }
+        }
+
         try migrator.migrate(db)
     }
 

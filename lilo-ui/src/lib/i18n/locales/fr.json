@@ -1990,6 +1990,8 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Close Duplicate Tabs Automatically": "Fermer automatiquement les onglets en double",
+		"Close Duplicate Tabs": "Fermer les onglets en double",
 		"Notes": "Notes",
 		"Create Note": "Créer une note",
 		"Append to Note": "Ajouter à la note",
