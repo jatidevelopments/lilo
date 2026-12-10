@@ -205,7 +205,7 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let server = try await TinyHTTPServer { request in
             var headers = ["Content-Type: text/html"]
             if request.hasPrefix("GET /seed ") {
-                headers["Set-Cookie"] = "persist=work-fixture; Max-Age=600; HttpOnly; Path=/"
+                headers.append("Set-Cookie: persist=work-fixture; Max-Age=600; HttpOnly; Path=/")
             }
             return ("200 OK", headers, Data("<main>fixture</main>".utf8))
         }

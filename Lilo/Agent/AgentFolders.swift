@@ -500,7 +500,7 @@ extension AgentControl {
             }
             let tabs = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
             return (space, tabs.filter { !$0.isClosed && $0.kind == .web &&
-                (whole || isolated || session.folders.values.contains($0.groupId)) })
+                (whole || isolated || $0.groupId.map(session.folders.values.contains) == true) })
         }
     }
 
@@ -509,7 +509,7 @@ extension AgentControl {
         let ownSpace = agentsSpaceId(of: session)
         for (space, tabs) in janisVisibleSpaces(session) {
             if let tab = tabs.first(where: { tabNumbers[$0.id] == number }) {
-                let owned = space.id == session.isolatedSpaceId || (space.id == ownSpace && session.folders.values.contains(tab.groupId))
+                let owned = space.id == session.isolatedSpaceId || (space.id == ownSpace && tab.groupId.map(session.folders.values.contains) == true)
                 return (space, tab, owned)
             }
         }

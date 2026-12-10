@@ -288,16 +288,19 @@ enum AgentInteractionTools {
     static let deltaActions: Set<String> = ["left_click", "right_click", "double_click", "triple_click", "hover",
         "type", "insert_text", "key", "scroll", "left_click_drag", "scroll_to"]
 
+    static func pressesEnter(_ action: String, _ text: String) -> Bool {
+        action == "key" && text.split(separator: " ").contains { chord in
+            chord.split(separator: "+").contains { ["return", "enter", "kp_enter"].contains($0.lowercased()) }
+        } || action == "type" && text.contains(where: \.isNewline)
+    }
+
     // janis: Reuse the same classifier before asking for access to a personal document.
     static func gateComputerAction(
         _ arguments: [String: Any], frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession, control: AgentControl, personal: Bool = false
     ) async throws -> Bool {
         let action = arguments["action"] as? String ?? ""
         let text = arguments["text"] as? String ?? ""
-        let pressesEnter = action == "key" && text.split(separator: " ").contains { chord in
-            chord.split(separator: "+").contains { ["return", "enter", "kp_enter"].contains($0.lowercased()) }
-        } || action == "type" && text.contains(where: \.isNewline)
-        if pressesEnter {
+        if pressesEnter(action, text) {
             return try await control.approveConsequentialAction("enter", target: ["enter": true], frame: nil, engine: engine, session: session, personal: personal)
         } else if ["left_click", "double_click", "triple_click"].contains(action) {
             if let ref = arguments["ref"] as? String {
@@ -334,7 +337,7 @@ enum AgentInteractionTools {
         if let approval = AgentCallSent.current?.approval, allowed {
             try await control.janisValidate(approval, engine: engine, session: session)
         }
-        if pressesEnter { AgentCallSent.current?.write = true }
+        if Self.pressesEnter(action, text) { AgentCallSent.current?.write = true }
         switch action {
         case let refAction where frame != nil && ["left_click", "right_click", "double_click", "triple_click", "hover", "scroll_to"].contains(refAction):
             let parameters: [String: Any] = ["ref": arguments["ref"] ?? "", "action": action, "modifiers": arguments["modifiers"] ?? ""]
