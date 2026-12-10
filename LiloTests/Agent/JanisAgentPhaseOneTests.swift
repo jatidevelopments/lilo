@@ -84,6 +84,14 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         let otherServer = try await TinyHTTPServer(index: "<main>other origin</main>")
         let tab = try personalTab(XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
         let otherTab = try personalTab(XCTUnwrap(URL(string: "http://127.0.0.1:\(otherServer.port)/")))
+        // Read only settled documents: a load that commits after the grant replaces the approved document (conflict).
+        for (number, port) in [(tab, server.port), (otherTab, otherServer.port)] {
+            let settled = await pollUntil { [self] in
+                guard let engine = try? self.engine(forTab: number) else { return false }
+                return !engine.isLoading && engine.currentURL?.port == Int(port)
+            }
+            XCTAssertTrue(settled)
+        }
         let first = try await codex()
         let read = Task { await first.callTool("get_page_text", ["tabId": tab]) }
         try await answer()
@@ -360,13 +368,13 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         context.settingsStore?.set(control.janisScopeKey(session), value: "whole")
         let visible = await codex.callTool("tabs_list")
         XCTAssertTrue(visible.text.contains(space.id.uuidString))
+        // An unknown tool is refused before it runs, so it writes no log line (upstream: a tool that never ran writes nothing).
         assertFailure(await codex.callTool("unknown_fixture_tool"), .unsupported)
         control.actionLog.flush()
         let file = control.actionLog.directory.appending(path: AgentActionLog.clientFile("Codex") + ".jsonl")
         let last = try XCTUnwrap(String(contentsOf: file, encoding: .utf8).split(separator: "\n").last)
         let entry = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(last.utf8)) as? [String: Any])
-        XCTAssertEqual(entry["tool"] as? String, "unknown_fixture_tool")
-        XCTAssertEqual(entry["code"] as? String, "unsupported")
+        XCTAssertEqual(entry["tool"] as? String, "tabs_list")
         XCTAssertEqual(entry["consent"] as? String, "not_required")
         XCTAssertNotNil(entry["profile"])
         XCTAssertNotNil(entry["ts"] as? String)
