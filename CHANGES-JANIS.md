@@ -178,3 +178,5 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 `url` vergleicht den Host, bei einem Muster mit `://` die ganze URL. `title` vergleicht den Titel. `*` ist ein Platzhalter, beide Felder müssen bei gemeinsamer Angabe passen. Die erste passende Regel gewinnt. `rules_explain` zeigt alle Treffer in Dateireihenfolge und die Auswahl. Eine ungültige Datei meldet ihre Zeile und lässt den letzten gültigen Stand für Erklärungen im Speicher. Automatik und `rules_apply` pausieren bei einem Dateifehler. Zielnamen müssen im selben Profil eindeutig sein.
 
 - R-D2: `download` nutzt den WebKit-Download des Zielprofils, meldet den Fortschritt im Downloadbereich und liefert Pfad, ID, Status, Größe und SHA-256. Kollisionen erhalten ab `-2` einen Suffix.
+
+- R-B4-F1: Agententest liest einen verworfenen Tab über sein neu aufgebautes Dokument.

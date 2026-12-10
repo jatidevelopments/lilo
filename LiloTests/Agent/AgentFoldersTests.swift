@@ -655,6 +655,20 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertEqual(profiles.first { $0["current"] as? Bool == true }?["ephemeral"] as? Bool, true)
     }
 
+    func testReadingDiscardedTabWaitsForItsReplacementDocument() async throws {
+        let tab = try await agentTab(showing: "<button>Read after wake</button>")
+        let id = try tabId(of: tab)
+        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
+        let previous = try engine(forTab: tab)
+        window.tabManager.discardEngines([id])
+        XCTAssertNil(context.browserState.liveEngine(forTab: id))
+
+        let reply = await client.callTool("read_page", ["tabId": tab])
+        XCTAssertFalse(reply.isError, reply.text)
+        XCTAssertTrue(reply.text.contains("Read after wake"))
+        XCTAssertFalse(try engine(forTab: tab) === previous)
+    }
+
     func testATabWhoseEngineWasReplacedStaysTheAgents() async throws {
         let number = try await newAgentTab()
         let id = try tabId(of: number)
