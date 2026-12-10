@@ -140,11 +140,11 @@ final class JanisStructureTests: AgentToolTestCase {
         _ = await second.initialize(name: "Codex")
         let coordinator = try XCTUnwrap(context.sessionPersistenceCoordinator)
         let profileId = space.profileId
-        let spaceId = space.id
-        // Let the initial navigation finish publishing its durable state before either plan is taken.
-        let engine = try XCTUnwrap(window.tabManager.activeEngineTab)
-        let loaded = await pollUntil { engine.hasCommittedContent && !engine.isLoading }
-        XCTAssertTrue(loaded)
+        // A tab-free Space keeps background navigation writes out of this two-client race.
+        let manager = try XCTUnwrap(context.spaceManager)
+        let fixture = try manager.createSpace(name: "Concurrent folders", profileId: profileId)
+        let spaceId = fixture.id
+        context.browserState.storeSpace(id: spaceId, snapshot: window.restoredSpaceSnapshot(for: fixture))
         coordinator.setSidebarDragActive(true, in: window)
         defer { coordinator.setSidebarDragActive(false, in: window) }
         let call: @Sendable (AgentTestClient, String) async -> (isError: Bool, code: String?, nextStep: String?, text: String) = { client, name in
