@@ -199,3 +199,7 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 
 - Reports status and comments use checked SQLite transactions on the existing index. Comment retries reuse a negative operation ID.
 - File → Open Reports Document opens an indexed PDF or HTML in a persistent document tab. The header shows status, version, comments and any existing share link.
+
+## Phase 3b · Reports
+
+- R-R2: Cmd+T zeigt Treffer aus dem Reports-FTS-Index und öffnet sie als Dokument-Tabs.

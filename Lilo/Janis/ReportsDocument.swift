@@ -47,7 +47,7 @@ struct ReportsDocument {
 }
 
 extension ReportsIndex {
-    static func reportID(path: String, home: String = NSHomeDirectory()) -> String {
+    static func project(path: String, home: String = NSHomeDirectory()) -> (String, String?) {
         let containers = ["Documents/Projects/ACTIVE", "Documents/Projects/ARCHIVE", "Documents/Projects/RESEARCH",
                           "Documents/Projects", "Projects", "Developer", "dev", "src", "code", "repos", "drafts"]
         var parts: [String] = []
@@ -65,6 +65,11 @@ extension ReportsIndex {
         let folders = ["Documents": "Dokumente", "Desktop": "Schreibtisch"]
         let top = parts.first ?? "Weitere"
         let second = parts.dropFirst().first ?? ""
+        return (folders[top] ?? top, second == top || second.isEmpty ? nil : second)
+    }
+
+    static func reportID(path: String, home: String = NSHomeDirectory()) -> String {
+        let (project, subproject) = project(path: path, home: home)
         let file = URL(fileURLWithPath: path)
         let stem = file.deletingPathExtension().lastPathComponent
         let generic = ["report", "index", "out", "output", "final", "bericht", "document", "print"]
@@ -81,7 +86,7 @@ extension ReportsIndex {
             }
         } while prior != name
         name = name.replacingOccurrences(of: #"[-_ ]+"#, with: "-", options: .regularExpression)
-        return "\(folders[top] ?? top)|\(second == top ? "" : second)|\(name)"
+        return "\(project)|\(subproject ?? "")|\(name)"
     }
 
     func document(path: String, reference: ReportsDocument.Reference? = nil) throws -> ReportsDocument {
@@ -141,7 +146,7 @@ extension ReportsIndex {
         }
     }
 
-    private func snapshotURL(_ hash: String) -> URL? {
+    func snapshotURL(_ hash: String) -> URL? {
         guard hash.count >= 2, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
         return url.deletingLastPathComponent().appendingPathComponent("versions/\(hash.prefix(2))/\(hash).pdf")
     }

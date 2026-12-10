@@ -182,6 +182,27 @@ final class ReportsDocumentView: NSView {
 }
 
 extension MainWindowController {
+    @discardableResult
+    func showReportsDocument(_ report: ReportsDocument, in spaceId: UUID, activate: Bool = true) throws -> Tab {
+        let tab = Tab(url: report.reference.url, title: report.version.title, spaceId: spaceId, kind: .document)
+        _ = try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate))
+        if activate { tabManager.activateTabRuntime(id: tab.id) }
+        return tab
+    }
+
+    func openReportSearchResult(id: String) {
+        guard let window, let spaceId = tabManager.currentSpaceId else { return }
+        do {
+            try showReportsDocument(ReportsIndex().resolveDocument(id: id), in: spaceId)
+        } catch {
+            let failure = error as? ReportsIndex.Failure ?? .conflict
+            let alert = NSAlert()
+            alert.messageText = failure.rawValue
+            alert.informativeText = failure.nextStep.localized
+            alert.beginSheetModal(for: window)
+        }
+    }
+
     @objc func openReportsDocument(_ sender: Any?) {
         guard let window, let spaceId = tabManager.currentSpaceId else { return }
         let panel = NSOpenPanel()
@@ -190,9 +211,7 @@ extension MainWindowController {
             guard result == .OK, let self, self.tabManager.currentSpaceId == spaceId, let file = panel.url else { return }
             do {
                 let report = try ReportsIndex().document(path: file.path)
-                let tab = Tab(url: report.reference.url, title: report.version.title, spaceId: spaceId, kind: .document)
-                _ = try self.applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: true))
-                self.tabManager.activateTabRuntime(id: tab.id)
+                try self.showReportsDocument(report, in: spaceId)
             } catch {
                 let alert = NSAlert()
                 alert.messageText = (error as? ReportsIndex.Failure ?? .conflict).rawValue

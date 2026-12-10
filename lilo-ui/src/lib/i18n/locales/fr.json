@@ -1990,6 +1990,7 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Reports": "Rapports",
 		"Open Reports Document…": "Ouvrir un document Reports…",
 		"Copy share link": "Copier le lien",
 		"Mark as done": "Marquer comme terminé",

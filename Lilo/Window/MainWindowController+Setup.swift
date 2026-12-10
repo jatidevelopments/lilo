@@ -495,6 +495,7 @@ extension MainWindowController {
             bridgeRouter: bridgeRouter,
             suggestionsEnabledProvider: { settingsStore.searchSuggestions },
             preconnect: { [weak self] url in self?.tabManager.activeEngineTab?.preconnect(to: url) },
+            openReport: { [weak self] id in self?.openReportSearchResult(id: id) },
             // Low Power Mode or a hot Mac: no page loads on a guess.
             preloadTopHit: { [weak self] url in
                 guard let self else { return }

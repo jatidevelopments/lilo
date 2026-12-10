@@ -122,3 +122,143 @@ struct ReportsIndex: Sendable {
         }
     }
 }
+
+extension ReportsIndex {
+    struct Entry: Sendable, Equatable {
+        let path: String
+        let date: Double
+        let title: String
+        let pages: Int
+        let hash: String
+
+        var key: String { hash.isEmpty ? "path:" + path : hash }
+        var isPDF: Bool { path.lowercased().hasSuffix(".pdf") }
+
+        func precedes(_ other: Entry) -> Bool {
+            (date, path.unicodeScalars.count) < (other.date, other.path.unicodeScalars.count)
+        }
+    }
+
+    struct Family: Sendable {
+        let id: String
+        let current: Entry
+        let date: Double
+        let paths: [String]
+        let versions: Int
+        let status: String
+        let comments: Int
+
+        var reference: ReportsDocument.Reference {
+            .init(id: id, path: current.path, version: current.hash)
+        }
+    }
+
+    struct Hit: Sendable {
+        let family: Family
+        let snippet: String
+
+        var json: [String: Any] {
+            let (project, subproject) = ReportsIndex.project(path: family.current.path)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "dd.MM.yyyy HH:mm"
+            return [
+                "id": family.id, "path": family.current.path, "title": family.current.title,
+                "project": project, "subproject": subproject as Any? ?? NSNull(), "status": family.status,
+                "pages": family.current.pages, "versions": family.versions, "comments": family.comments,
+                "date": formatter.string(from: Date(timeIntervalSince1970: family.date)), "snippet": snippet
+            ]
+        }
+    }
+
+    func search(_ query: String, limit: Int = 15, baseline: Double? = nil) throws -> [Hit] {
+        let terms = query.split(whereSeparator: \.isWhitespace)
+            .map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"*" }.joined(separator: " ")
+        guard !terms.isEmpty, limit != 0 else { return [] }
+        return try access { db in
+            // Match reports.py cmd_search, including its limit before collapsing aliases.
+            let hits = try Self.rows(db, """
+                SELECT path, snippet(fts, -1, '«', '»', '…', 14)
+                FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT 300
+                """, [.text(terms)]) { (Self.string($0, 0), Self.string($0, 1)) }
+            guard !hits.isEmpty else { return [] }
+            let families = try families(db, baseline: baseline)
+            var byPath: [String: Family] = [:]
+            for family in families {
+                for path in family.paths { byPath[path] = family }
+            }
+            var seen: Set<String> = []
+            let results = hits.compactMap { path, snippet -> Hit? in
+                guard let family = byPath[path], seen.insert(family.id).inserted else { return nil }
+                return Hit(family: family, snippet: snippet.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+            }
+            return Array(results.prefix(limit < 0 ? max(0, results.count + limit) : limit))
+        }
+    }
+
+    func resolveDocument(id: String) throws -> ReportsDocument {
+        let family = try family(id: id)
+        return try document(path: family.current.path, reference: family.reference)
+    }
+
+    func family(id: String) throws -> Family {
+        try access { db in
+            guard let family = try families(db).first(where: { $0.id == id }) else { throw Failure.notFound }
+            return family
+        }
+    }
+
+    private func families(_ db: OpaquePointer, baseline: Double? = nil) throws -> [Family] {
+        let read: (OpaquePointer) -> Entry = { row in
+            Entry(path: Self.string(row, 0), date: unsafe sqlite3_column_double(row, 1), title: Self.string(row, 2),
+                  pages: unsafe Int(sqlite3_column_int64(row, 3)), hash: Self.string(row, 4))
+        }
+        let current = try Self.rows(db, "SELECT path,mtime,title,pages,hash FROM docs WHERE shown=1", read: read)
+        let history = try Self.rows(db, "SELECT path,mtime,title,pages,hash FROM versions", read: read)
+        let pdfs = current.filter(\.isPDF)
+        let pdfDirs = Set(pdfs.map { ($0.path as NSString).deletingLastPathComponent })
+        let pdfFamilies = Set(pdfs.map { Self.reportID(path: $0.path) })
+        let visible: (Entry) -> Bool = { entry in
+            entry.isPDF || (!pdfDirs.contains((entry.path as NSString).deletingLastPathComponent)
+                            && !pdfFamilies.contains(Self.reportID(path: entry.path)))
+        }
+        let live = Dictionary(current.filter(visible).map { ($0.key, $0) }, uniquingKeysWith: Self.earlier)
+        let indexed = (history + current).filter(visible)
+        let copies = Dictionary(grouping: indexed, by: \.key)
+        var seen: Set<String> = []
+        let keys = indexed.map(\.key).filter { seen.insert($0).inserted }
+        let first = Dictionary(indexed.map { ($0.key, $0) }, uniquingKeysWith: Self.earlier)
+        let familyIDs = first.mapValues { Self.reportID(path: (live[$0.key] ?? $0).path) }
+        let groups = Dictionary(grouping: keys) { familyIDs[$0, default: ""] }
+        let states = try Self.rows(db, "SELECT path,opened,done FROM state") { row in
+            (Self.string(row, 0), (unsafe sqlite3_column_double(row, 1),
+                                  unsafe sqlite3_column_type(row, 2) == SQLITE_NULL ? nil : unsafe sqlite3_column_double(row, 2)))
+        }
+        let counts = try Self.rows(db, "SELECT path,count(*) FROM comments GROUP BY path") {
+            (Self.string($0, 0), unsafe Int(sqlite3_column_int64($0, 1)))
+        }
+        let stateByPath = Dictionary(uniqueKeysWithValues: states)
+        let countByPath = Dictionary(uniqueKeysWithValues: counts)
+        let base = baseline ?? UserDefaults(suiteName: "local.reports.viewer")?.double(forKey: "baseline") ?? 0
+        seen.removeAll()
+        return keys.compactMap { key -> Family? in
+            guard let id = familyIDs[key], seen.insert(id).inserted, let familyKeys = groups[id] else { return nil }
+            let dates = familyKeys.compactMap { key in first[key].map { (key, $0.date) } }
+            guard let best = dates.filter({ live[$0.0] != nil }).max(by: { $0.1 < $1.1 }),
+                  let entry = live[best.0] else { return nil }
+            let paths = Set(familyKeys.flatMap { copies[$0, default: []].map(\.path) }).sorted()
+            let done = paths.compactMap { stateByPath[$0]?.1 }.max()
+            let opened = paths.compactMap { stateByPath[$0]?.0 }.max() ?? 0
+            let status = done.map { $0 >= best.1 } == true ? "done" : ((opened == 0 ? base : opened) < best.1 ? "unread" : "read")
+            let versionCount = familyKeys.filter { key in
+                live[key] != nil || snapshotURL(key).map { FileManager.default.fileExists(atPath: $0.path) } == true
+            }.count
+            return .init(id: id, current: entry, date: best.1, paths: paths, versions: versionCount,
+                         status: status, comments: paths.reduce(0) { $0 + countByPath[$1, default: 0] })
+        }.sorted { $0.date > $1.date }
+    }
+
+    private static func earlier(_ first: Entry, _ second: Entry) -> Entry {
+        second.precedes(first) ? second : first
+    }
+}

@@ -829,6 +829,8 @@ export interface BridgeCommandPayloadMap {
 	updateProfile: { id: string; name?: string; color?: string };
 	getProfileStats: EmptyPayload;
 
+	searchReports: { query: string };
+	openReportResult: { id: string };
 	searchHistory: { query: string };
 	searchSuggestions: { query: string; engine: string };
 	/** The command bar's top hit to load out of sight; an empty `url` drops it. */
@@ -1194,6 +1196,7 @@ export interface BridgeEventPayloadMap {
 	profileStats: { extensionCounts: Record<string, number> };
 
 	/** `favicons`: stored icons by favicon key (host, with any port), each sent once per window. */
+	reportResults: { query: string; results: BridgeReportResult[] };
 	historyResults: { query?: string; results: BridgeHistoryResultSnapshot[]; favicons: Record<string, string> };
 	historyPage: {
 		requestId: number;
@@ -1612,3 +1615,5 @@ export interface BridgeTerminalCompletion {
 	command: string;
 	source: "history" | "command";
 }
+
+export interface BridgeReportResult { id: string; title: string; snippet: string }

@@ -1990,6 +1990,7 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+		"Reports": "报告",
 		"Open Reports Document…": "打开 Reports 文档…",
 		"Copy share link": "复制分享链接",
 		"Mark as done": "标记为完成",

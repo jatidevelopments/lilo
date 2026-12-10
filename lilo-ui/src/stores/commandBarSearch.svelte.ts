@@ -1,3 +1,4 @@
+import type { BridgeReportResult } from "../lib/bridge/protocol";
 import { getTabPosition } from "./tabLayout.svelte";
 import { fuzzyMatch, fuzzySearch } from "../lib/fuzzySearch";
 import { hostOf, normalizeURLForMatch } from "../lib/url";
@@ -48,6 +49,7 @@ export type ResultKind =
 	| "terminalTab"
 	| "closedTerminal"
 	| "archivedTab"
+	| "report"
 	| "clearArchive"
 	| "showAllHistory"
 	| "lockedFolder"
@@ -69,6 +71,7 @@ type CommandSectionID =
 	| "terminals"
 	| "closedTerminals"
 	| "archived"
+	| "reports"
 	| "spaces";
 
 export interface CommandResult {
@@ -1109,6 +1112,7 @@ interface ComputeResultsParams {
 	historyResults: CommandResult[];
 	searchSuggestions: string[];
 	searchEngine: string;
+	reportResults?: BridgeReportResult[];
 	terminalCompletions?: BridgeTerminalCompletion[];
 	terminals?: BridgeTerminalSummary[];
 	closedTerminals?: BridgeClosedTerminal[];
@@ -1167,6 +1171,8 @@ export function computeResults(
 		sectionDrafts = buildEmptySections(parsed.scope, historyResults);
 	} else if (parsed.scope === "all") {
 		sectionDrafts = buildAllSections(parsed, historyResults, searchSuggestions, searchEngine, params.spaces ?? [], params.autofill ?? true);
+		addSection(sectionDrafts, "reports", t("native.Reports"), (params.reportResults ?? []).map((report) =>
+			createResult(`report:${report.id}`, "report", report.title, { id: report.id }, { subtitle: report.snippet })));
 	} else {
 		sectionDrafts = buildScopedSections(parsed.scope, parsed.query, historyResults, params.spaces ?? []);
 	}

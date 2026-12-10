@@ -1990,6 +1990,7 @@
 		"selectRow": "Вибрати {title}"
 	},
 	"native": {
+		"Reports": "Звіти",
 		"Open Reports Document…": "Відкрити документ Reports…",
 		"Copy share link": "Скопіювати посилання",
 		"Mark as done": "Позначити виконаним",

@@ -1990,6 +1990,7 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
+		"Reports": "보고서",
 		"Open Reports Document…": "Reports 문서 열기…",
 		"Copy share link": "공유 링크 복사",
 		"Mark as done": "완료로 표시",

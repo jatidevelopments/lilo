@@ -1,6 +1,7 @@
 import { setTabPosition } from "./tabLayout.svelte";
 import {
 	chromeActions,
+	searchActions,
 	spaceActions,
 	tabActions,
 	terminalActions,
@@ -97,6 +98,8 @@ export function executeResult(
 		terminalActions.reveal(result.payload.tabId as string);
 	} else if (result.kind === "closedTerminal") {
 		terminalActions.restoreClosed(result.payload.index as number);
+	} else if (result.kind === "report") {
+		searchActions.openReport(String(result.payload.id));
 	} else if (result.kind === "archivedTab") {
 		tabActions.restoreArchived([result.payload.id as string]);
 	} else if (result.kind === "clearArchive") {
@@ -142,6 +145,8 @@ export function executeResultInNewTab(
 		terminalActions.reveal(result.payload.tabId as string);
 	} else if (result.kind === "closedTerminal") {
 		terminalActions.restoreClosed(result.payload.index as number);
+	} else if (result.kind === "report") {
+		searchActions.openReport(String(result.payload.id));
 	} else if (result.kind === "archivedTab") {
 		tabActions.restoreArchived([result.payload.id as string]);
 	} else if (result.kind === "tab") {

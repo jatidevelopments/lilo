@@ -12,6 +12,9 @@ enum ReportsFixture {
         try index.access(writing: true) { db in
             try ReportsIndex.run(db, "CREATE TABLE docs(path TEXT PRIMARY KEY, mtime REAL, title TEXT, pages INTEGER, shown INTEGER, hash TEXT)")
             try ReportsIndex.run(db, "CREATE TABLE versions(path TEXT, hash TEXT, mtime REAL, title TEXT, pages INTEGER)")
+            try ReportsIndex.run(db, """
+                CREATE VIRTUAL TABLE fts USING fts5(path UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2')
+                """)
             try ReportsIndex.run(db, "CREATE TABLE state(path TEXT PRIMARY KEY, opened REAL, done REAL)")
             try ReportsIndex.run(db, "CREATE TABLE comments(id INTEGER PRIMARY KEY, path TEXT, page INTEGER, body TEXT, created REAL)")
             try ReportsIndex.run(db, "CREATE TABLE shares(family TEXT PRIMARY KEY, id TEXT, key TEXT, hash TEXT, revoked INTEGER, mode TEXT)")
@@ -49,6 +52,28 @@ final class ReportsIndexTests: XCTestCase {
                 try ReportsIndex.rows(db, "SELECT body FROM comments ORDER BY id") { ReportsIndex.string($0, 0) }
             }
             XCTAssertEqual(rows, ["new", "existing"])
+        }
+    }
+}
+
+final class ReportsSearchTests: XCTestCase {
+    func testTitleAndIndexedHTMLTextOpenDocument() throws {
+        try ReportsFixture.withIndex { index, pdf in
+            let html = index.url.deletingLastPathComponent().appendingPathComponent("web/metrics.html")
+            try FileManager.default.createDirectory(at: html.deletingLastPathComponent(), withIntermediateDirectories: false)
+            try Data("<p>On disk only</p>".utf8).write(to: html)
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "INSERT INTO docs VALUES(?,2,'Metrics',0,1,'cd5678')", [.text(html.path)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'Metrics','Indexed forecast')", [.text(html.path)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'Report','')", [.text(pdf)])
+            }
+            let title = try XCTUnwrap(index.search("metri").first)
+            XCTAssertEqual(try index.search("fore").first?.family.id, title.family.id)
+            XCTAssertEqual(try index.search("fore").first?.snippet, "Indexed «forecast»")
+            XCTAssertTrue(try index.search("disk").isEmpty)
+            let report = try index.resolveDocument(id: title.family.id)
+            XCTAssertEqual(report.file, html)
+            XCTAssertEqual(ReportsDocument.Reference(url: report.reference.url), report.reference)
         }
     }
 }

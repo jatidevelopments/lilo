@@ -17,6 +17,7 @@ final class SearchBridgeHandler: BridgeHandler {
 
     let handledActions: Set<String> = [
         "searchHistory",
+        "searchReports", "openReportResult",
         "getRecentHistory",
         "searchSuggestions",
         "preloadTopHit",
@@ -29,6 +30,8 @@ final class SearchBridgeHandler: BridgeHandler {
     var sentFaviconHosts: Set<String> = []
     private let suggestionsEnabledProvider: () -> Bool
     private let preconnect: (URL) -> Void
+    private let openReport: (String) -> Void
+    private var reportsTask: Task<Void, Never>?
     private let preloadTopHit: (URL?) -> Void
     private var lastEnginePreconnect: (engine: String, at: Date)?
     private weak var bridgeRouter: BridgeRouter?
@@ -47,6 +50,7 @@ final class SearchBridgeHandler: BridgeHandler {
         bridgeRouter: BridgeRouter,
         suggestionsEnabledProvider: @escaping () -> Bool,
         preconnect: @escaping (URL) -> Void,
+        openReport: @escaping (String) -> Void = { _ in },
         preloadTopHit: @escaping (URL?) -> Void
     ) {
         self.historyStoreProvider = historyStoreProvider
@@ -54,6 +58,7 @@ final class SearchBridgeHandler: BridgeHandler {
         self.bridgeRouter = bridgeRouter; self.suggestionsEnabledProvider = suggestionsEnabledProvider
         self.preconnect = preconnect
         self.preloadTopHit = preloadTopHit
+        self.openReport = openReport
     }
 
     func handle(message: BridgeMessage) async -> Any? {
@@ -80,6 +85,26 @@ final class SearchBridgeHandler: BridgeHandler {
                 if let reply { self?.sendHistoryResults(reply, query: query) }
             }
             await inFlightHistoryTask?.value
+
+        // janis: Global Reports FTS is independent of the current profile's history store.
+        case "searchReports":
+            guard let query = message.string("query") else { break }
+            reportsTask?.cancel()
+            reportsTask = Task { [weak self] in
+                let search = Task.detached(priority: .userInitiated) {
+                    guard !Task.isCancelled else { return [ReportsIndex.Hit]() }
+                    return (try? ReportsIndex().search(query, limit: 8)) ?? []
+                }
+                let results = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
+                guard !Task.isCancelled else { return }
+                self?.bridgeRouter?.send(event: "reportResults", data: [
+                    "query": query,
+                    "results": results.map { ["id": $0.family.id, "title": $0.family.current.title, "snippet": $0.snippet] }
+                ])
+            }
+
+        case "openReportResult":
+            if let id = message.string("id") { openReport(id) }
 
         case "getRecentHistory":
             guard let store = historyStoreProvider() else { break }

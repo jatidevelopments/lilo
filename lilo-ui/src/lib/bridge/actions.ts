@@ -322,6 +322,8 @@ export const processManagerActions = {
 
 export const searchActions = {
 	loadRecentHistory: (): void => emit("getRecentHistory", {}),
+	searchReports: (query: string): void => emit("searchReports", { query }),
+	openReport: (id: string): void => emit("openReportResult", { id }),
 	searchHistory: (query: string): void => emit("searchHistory", { query }),
 	deleteHistory: (url: string, query: string): void =>
 		emit("deleteHistoryEntry", { url, query }),
