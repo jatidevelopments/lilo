@@ -243,6 +243,15 @@ struct JanisNotes: Sendable {
     }
 
     func search(_ query: String, limit: Int = 20, includeContents: Bool = true) -> [String] {
+        matchingPaths(query, limit: limit, includeContents: includeContents).sorted()
+    }
+
+    func searchPage(_ query: String, limit: Int) -> (paths: [String], truncated: Bool) {
+        let matches = matchingPaths(query, limit: limit + 1, includeContents: true)
+        return (matches.prefix(limit).sorted(), matches.count > limit)
+    }
+
+    private func matchingPaths(_ query: String, limit: Int, includeContents: Bool) -> [String] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard limit > 0, !term.isEmpty, let files = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]
@@ -262,7 +271,7 @@ struct JanisNotes: Sendable {
             paths.append(path)
             if paths.count >= limit { break }
         }
-        return paths.sorted()
+        return paths
     }
 
     static func reference(_ path: String) -> URL? {

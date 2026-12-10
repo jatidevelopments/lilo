@@ -11,7 +11,8 @@ enum AgentTools {
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
         tool("notes_search", "Search Markdown paths and contents in the configured Vault.",
-             ["query": prop("string", "Text to find.")], required: ["query"]),
+             ["query": prop("string", "Text to find."),
+              "limit": prop("integer", "Result limit, 20 by default, clamped to 1–100.")], required: ["query"]),
         tool("note_read", "Read a Markdown note from the configured Vault.",
              ["path": prop("string", "Vault-relative Markdown path.")], required: ["path"]),
         tool("note_write", "Create a new Markdown note or append to an existing one after approval.",
@@ -359,8 +360,14 @@ enum AgentTools {
             guard current == base else { throw JanisNotes.Failure.conflict }
             return [.text(json(["path": path, "text": current.text]))]
         }
-        let results = await Task.detached { notes.search(query) }.value
-        return [.text(json(["paths": results]))]
+        let limit = min(100, max(1, arguments["limit"] as? Int ?? 20))
+        let results = await Task.detached { notes.searchPage(query, limit: limit) }.value
+        var result: [String: Any] = ["paths": results.paths]
+        if results.truncated {
+            result["truncated"] = true
+            result["message"] = "Showing the first \(limit) matches. More exist. Refine the query or raise the limit if below 100."
+        }
+        return [.text(json(result))]
     }
 
     private static func reportTool(

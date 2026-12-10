@@ -55,6 +55,39 @@ final class JanisNoteToolTests: XCTestCase {
 }
 
 @MainActor
+final class JanisNoteSearchToolTests: AgentToolTestCase {
+    func testNotesSearchMarksOnlyTruncatedResults() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let vault = root.appendingPathComponent("Vault")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let notes = JanisNotes(root: vault, journal: root.appendingPathComponent("Journal"))
+        control.janisNotesOverride = notes
+        for index in 1...21 {
+            try Data("Astronomy".utf8).write(to: vault.appendingPathComponent("Note-\(index).md"))
+        }
+
+        let cases: [(limit: Int?, count: Int, truncated: Bool)] = [(nil, 20, true), (21, 21, false), (22, 21, false)]
+        for testCase in cases {
+            var arguments: [String: Any] = ["query": "astronomy"]
+            if let limit = testCase.limit { arguments["limit"] = limit }
+            let reply = await client.callTool("notes_search", arguments)
+            XCTAssertFalse(reply.isError, reply.text)
+            let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any])
+            let paths = try XCTUnwrap(result["paths"] as? [String])
+            XCTAssertEqual(paths.count, testCase.count)
+            XCTAssertEqual(paths, notes.search("astronomy", limit: testCase.limit ?? 20))
+            if testCase.truncated {
+                XCTAssertEqual(result["truncated"] as? Bool, true)
+                XCTAssertTrue((result["message"] as? String)?.contains("first 20 matches") == true)
+            } else {
+                XCTAssertEqual(Set(result.keys), ["paths"])
+            }
+        }
+    }
+}
+
+@MainActor
 final class JanisNoteConsentTests: AgentToolTestCase {
     func testWriteDenialAndVersionChangeLeaveTheFileUntouched() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
