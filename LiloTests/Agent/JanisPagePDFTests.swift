@@ -136,15 +136,23 @@ final class JanisDownloadTests: AgentToolTestCase {
         let folder = BuildIdentity.defaultDownloadsDirectory
         let expected = folder.appendingPathComponent(filename)
         let alternate = folder.appendingPathComponent(expected.deletingPathExtension().lastPathComponent + "-2.zip")
-        // Hold one profile's reservation before its first byte, while the other picks its name.
-        XCTAssertTrue(InFlightDownloads.reserve(expected))
+        let releaseFirst = DispatchSemaphore(value: 0)
+        let firstServer = try await TinyHTTPServer { _ in
+            _ = releaseFirst.wait(timeout: .now() + 10)
+            return ("200 OK", ["Content-Type": "application/octet-stream"], Data([1]))
+        }
+        let firstURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(firstServer.port)/file"))
+        let firstId = try manager.startExtensionDownload(request: URLRequest(url: firstURL), suggestedFilename: filename, in: first)
         defer {
-            InFlightDownloads.release(expected)
+            releaseFirst.signal()
+            withExtendedLifetime(firstServer) {}
+            try? FileManager.default.removeItem(at: expected)
             try? FileManager.default.removeItem(at: alternate)
         }
-        manager.attach(first)
+        XCTAssertTrue(InFlightDownloads.destinationPaths.contains(expected.standardizedFileURL.resolvingSymlinksInPath().path))
         let item = try await manager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: second)
         XCTAssertEqual(item.filename, alternate.lastPathComponent)
+        await manager.cancel(id: firstId, in: first)
     }
 
     func testDownloadF3CancellationRemovesPartialFile() async throws {

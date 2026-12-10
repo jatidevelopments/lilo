@@ -136,9 +136,10 @@ extension BrowserContext {
                     try file.synchronize()
                     try file.close()
                     // Sync the directory entry created by the atomic rename as well.
-                    let directory = try FileHandle(forReadingFrom: url.deletingLastPathComponent())
-                    defer { try? directory.close() }
-                    guard fsync(directory.fileDescriptor) == 0 else {
+                    let directory = unsafe Darwin.open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY)
+                    guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                    defer { _ = Darwin.close(directory) }
+                    guard fsync(directory) == 0 else {
                         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                     }
                 }

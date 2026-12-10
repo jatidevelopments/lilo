@@ -96,10 +96,6 @@ enum Migrations {
                 """)
         }
 
-        migrator.registerMigration("janis-archive-undo-evictions") { db in
-            try db.execute(sql: "ALTER TABLE janisStructureBatches ADD COLUMN displacedArchives BLOB")
-        }
-
         try migrator.migrate(db)
     }
 
@@ -372,6 +368,10 @@ enum Migrations {
                 CREATE TABLE janisCheckpoints (id TEXT PRIMARY KEY NOT NULL, createdAt DOUBLE NOT NULL, state BLOB NOT NULL);
                 CREATE INDEX janisCheckpoints_date ON janisCheckpoints(createdAt);
                 """)
+        }
+
+        migrator.registerMigration("janis-archive-undo-evictions") { db in
+            try db.execute(sql: "ALTER TABLE janisStructureBatches ADD COLUMN displacedArchives BLOB")
         }
 
         try migrator.migrate(db)

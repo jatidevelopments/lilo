@@ -52,7 +52,7 @@ final class InFlightDownloads {
         guard var item = entry?.item ?? (try? store?.fetch(id: id)) else { return nil }
         guard mutate(&item) else { return nil }
         items.removeValue(forKey: id)
-        if releasingDestination, entry != nil { Self.release(URL(fileURLWithPath: item.destinationPath)) }
+        if releasingDestination, let entry { Self.release(URL(fileURLWithPath: entry.item.destinationPath)) }
         let itemStore = entry?.store ?? store
         loggingPersistenceError("download.update[\(id)]") {
             try itemStore?.update(item)
