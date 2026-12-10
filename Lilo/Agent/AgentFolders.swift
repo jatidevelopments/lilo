@@ -10,9 +10,11 @@ extension AgentControl {
     func agentSpace(for session: AgentSession) throws -> (space: Space, host: MainWindowController?) {
         followConversation(session)
         if let spaceId = session.conversationSpaceId {
-            guard let space = context?.spaceManager?.space(with: spaceId) else { throw AgentToolError("The conversation's Space is gone") }
+            guard let space = context?.spaceManager?.space(with: spaceId), !space.isPrivate else { throw AgentToolError("The conversation's Space is gone") }
             return (space, context?.windows.windows(showing: spaceId).first)
         }
+        // janis: Default tabs share only this connection's in-memory store.
+        if session.profileId == nil, let isolated = try isolatedSpace(for: session, create: true) { return isolated }
         return try agentSpace(in: session.profileId ?? agentsProfileId())
     }
 
@@ -47,7 +49,8 @@ extension AgentControl {
         // Past agents' task folders go before the first agent of this run: each starts in a clean space.
         // So do blank tabs outside them, which no agent opens, unless a window shows one. A folder the
         // user made or locked stays.
-        if cleanedAgentsSpaceIds.insert(space.id).inserted {
+        // janis: Work and personal profile folders are durable.
+        if janisProfile(of: space) == .disposable, cleanedAgentsSpaceIds.insert(space.id).inserted {
             for folder in context.browserState.structuralProjection(forSpace: space.id)?.folders ?? []
             where folder.isAgentOwned && folder.lock == nil {
                 _ = try? commander.applyBrowserCommand(.deleteFolderWithTabs(spaceId: space.id, folderId: folder.id))
@@ -72,7 +75,8 @@ extension AgentControl {
     func agentsSpaceId(of session: AgentSession) -> UUID? {
         followConversation(session)
         if let spaceId = session.conversationSpaceId { return spaceId }
-        guard let profileId = session.profileId ?? context?.settingsStore?.get(Self.agentsProfileKey).flatMap(UUID.init(uuidString:)) else { return nil }
+        // janis: An idle connection has no disposable Space yet.
+        guard let profileId = session.profileId else { return session.isolatedSpaceId }
         return agentsSpace(in: profileId)?.id
     }
 
@@ -137,6 +141,9 @@ extension AgentControl {
     func dropFolders(of session: AgentSession) {
         // A conversation's folder is the conversation's: it outlives the agent's connection.
         guard session.conversationSpaceId == nil, let context, let spaceId = agentsSpaceId(of: session) else { return }
+        // janis: Disposable tabs are dropped as a unit and user profile folders survive.
+        guard spaceId != session.isolatedSpaceId,
+              let space = context.spaceManager?.space(with: spaceId), janisProfile(of: space) == .disposable else { return }
         for folderId in session.folders.values where tabFolder(folderId, in: spaceId) != nil {
             let tabs = tabs(inFolder: folderId, spaceId: spaceId)
             if let host = context.windows.windows(showing: spaceId).first {
@@ -248,25 +255,16 @@ extension AgentControl {
     /// it), unless `evenUnresponsive`.
     func agentTab(_ number: Any?, session: AgentSession, evenUnresponsive: Bool = false) throws -> (tab: Tab, engine: WKWebViewTab) {
         // Stop and disconnect end what is still running too, a batch's next step included.
-        guard !session.connection.isClosed else { throw AgentToolError("The agent was stopped") }
+        guard !janisStopped, !session.janisStopped, !session.connection.isClosed else { throw AgentToolError("The agent was stopped", code: "needs_user") }
         guard let number = (number as? NSNumber)?.intValue ?? (number as? String).flatMap(Int.init) else {
             throw AgentToolError("tabId is required")
         }
-        var (space, host) = try agentSpace(for: session)
-        var found = session.folders.values.flatMap { tabs(inFolder: $0, spaceId: space.id) }.first { $0.kind != .agent && tabNumbers[$0.id] == number }
-        if found == nil, let isolated = try isolatedSpace(for: session, create: false),
-           let tab = isolatedTabs(of: session).first(where: { tabNumbers[$0.id] == number }) {
-            (found, space, host) = (tab, isolated.space, isolated.host)
+        // janis: Resolve from the same filtered projection as tabs_list, before attaching an engine.
+        guard let (space, tab, owned) = janisTarget(number, session: session),
+              owned || JanisAgentPolicy.foreignTab == tab.id else {
+            throw AgentToolError("Tab is unavailable", code: "not_found")
         }
-        guard let tab = found else {
-            if endedTabNumbers.contains(number) {
-                throw AgentToolError("""
-                    Tab \(number) closed with the conversation that opened it, whose connection to Lilo ended (lilo-mcp quit \
-                    or stayed away over 35 s): use tabs_create_mcp for a new one
-                    """)
-            }
-            throw AgentToolError("Tab \(number) not found: use tabs_context_mcp to list your tabs")
-        }
+        let host = context?.windows.windows(showing: space.id).first
         // A tab whose engine was let go (its folder moved to another profile) gets a new one, unshown.
         guard let engine = try host?.tabManager.ensureLiveEngine(forTabId: tab.id)
             ?? context?.windows.window(forTab: tab.id)?.tabManager.engineTab(for: tab.id)
@@ -285,9 +283,10 @@ extension AgentControl {
         // A replacement engine (its page was lost, its folder moved to another profile) has none of the
         // agent's hooks, though it inherits the tab's flag: the refresh only acts on changes.
         if !engine.isAgentControlled || captures[tab.id]?.webView !== engine.wkWebView { controlledTabIds.remove(tab.id) }
+        // janis: Only a resolved and used foreign tab is marked controlled.
+        session.actedOn[tab.id] = Date()
         refreshControlledTabs()
         attach(engine, to: host)
-        session.actedOn[tab.id] = Date()
         guard engine.wake() else { throw AgentToolError("Tab \(number) crashed: close it and open a new one") }
         guard evenUnresponsive || !engine.isUnresponsive else {
             throw AgentToolError("""
@@ -376,6 +375,12 @@ extension AgentControl {
         guard let context else { return }
         var controlled: Set<UUID> = []
         for session in sessions where session.isAuthorized {
+            // janis: Listing a tab never adds it to the controlled set.
+            controlled.formUnion(session.actedOn.keys.filter { id in
+                guard let spaceId = context.browserState.owningSpaceId(forTab: id),
+                      let space = context.spaceManager?.space(with: spaceId) else { return false }
+                return !space.isPrivate || spaceId == session.isolatedSpaceId
+            })
             controlled.formUnion(isolatedTabs(of: session).map(\.id))
             guard let spaceId = agentsSpaceId(of: session) else { continue }
             for folderId in session.folders.values { controlled.formUnion(tabs(inFolder: folderId, spaceId: spaceId).map(\.id)) }
@@ -465,5 +470,52 @@ extension AgentControl {
 
     private func tabFolder(_ id: UUID, in spaceId: UUID) -> TabFolder? {
         context?.browserState.structuralProjection(forSpace: spaceId)?.folders.first { $0.id == id }
+    }
+}
+
+// janis: Shared metadata and target lookup. Only the connection's disposable space is
+// visible through the private-space filter, and its name never leaves Lilo.
+extension AgentControl {
+    func janisWholeBrowser(_ session: AgentSession) -> Bool {
+        guard session.conversationSpaceId == nil else { return false }
+        let program = AgentClientConfig.Client(clientName: session.clientName)?.rawValue ?? session.clientName
+        switch context?.settingsStore?.get(janisScopeKey(session)) {
+        case "whole": return true
+        case "own": return false
+        default: return ["claudecode", "claude-code", "codex", "codex-cli"].contains(program.lowercased())
+        }
+    }
+
+    func janisScopeKey(_ session: AgentSession) -> String {
+        let program = AgentClientConfig.Client(clientName: session.clientName)?.rawValue ?? session.clientName
+        return "janisBrowserScope.\(program)"
+    }
+
+    func janisVisibleSpaces(_ session: AgentSession) -> [(Space, [Tab])] {
+        guard let context, let spaces = context.spaceManager else { return [] }
+        let ownSpace = agentsSpaceId(of: session)
+        let whole = janisWholeBrowser(session)
+        return spaces.spaces.compactMap { space in
+            let isolated = space.id == session.isolatedSpaceId
+            guard isolated || (!space.isPrivate && (whole || space.id == ownSpace)) else { return nil }
+            if context.browserState.space(id: space.id) == nil, let window = context.windows.activeWindow {
+                context.browserState.storeSpace(id: space.id, snapshot: window.restoredSpaceSnapshot(for: space))
+            }
+            let tabs = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
+            return (space, tabs.filter { !$0.isClosed && $0.kind == .web &&
+                (whole || isolated || session.folders.values.contains($0.groupId)) })
+        }
+    }
+
+    func janisTarget(_ value: Any?, session: AgentSession) -> (Space, Tab, Bool)? {
+        guard let number = (value as? NSNumber)?.intValue ?? (value as? String).flatMap(Int.init) else { return nil }
+        let ownSpace = agentsSpaceId(of: session)
+        for (space, tabs) in janisVisibleSpaces(session) {
+            if let tab = tabs.first(where: { tabNumbers[$0.id] == number }) {
+                let owned = space.id == session.isolatedSpaceId || (space.id == ownSpace && session.folders.values.contains(tab.groupId))
+                return (space, tab, owned)
+            }
+        }
+        return nil
     }
 }

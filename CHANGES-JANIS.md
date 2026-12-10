@@ -40,3 +40,20 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 ## Bekannte rote Tests (umgebungsbedingt)
 
 `PageSnapshotServiceRegionSelectionTests.testTheCaptureIsWhatWasSelectedOnAZoomedScrolledPage`, `AgentDevToolsTests.testCallRacingReleaseLeavesNoOverride`, `AgentDevToolsTests.testEmulationEndsWithTheTab` erwarten einen Retina-Hauptbildschirm (Faktor 2). Mit dem Samsung C49 (Faktor 1) als Hauptbildschirm sind sie rot, im ersten vollen Lauf (Retina) waren sie grün. Nicht vom Fork verursacht.
+
+## Phase 1 · Profile, Agentenrechte und Stopp
+
+| Änderung | Dateien | Anforderung |
+|---|---|---|
+| Vorhandene Default-Profil-ID beibehalten, Arbeit mit eigener gespeicherter Profil-ID und eigenem Space anlegen | `BrowserContext.swift`, `AgentProfiles.swift` | R-B2 |
+| Wegwerf-Tabs je Verbindung im vorhandenen In-Memory-Space führen. Trennung und Reset verwerfen den ganzen Space. Profilwechsel wählt den Zielbereich für neue Tabs | `AgentFolders.swift`, `AgentControl.swift`, `AgentProfiles.swift` | R-B2 |
+| Vollständige Werkzeugtabelle und Prüfung vor Dispatch. Freigabe an Tab, Aktion, Frame und Dokument binden, auch bei gleicher URL nach Reload | `JanisAgentPolicy.swift`, `AgentTools.swift`, `AgentInteractionTools.swift`, `AgentControl.swift` | R-X1, R-A3 |
+| Cookie-Zugriff an den tatsächlichen Wegwerf-Store binden. CDP-Freigabeliste für geschützte Profile, keine rohen CDP-Events, Cookie-Header vor JSON und HAR filtern | `AgentDevTools.swift`, `AgentInspector.js`, `JanisAgentPolicy.swift` | R-X2 |
+| MCP-Kennzeichnung für Seiteninhalt, einschließlich zusammengesetzter Ergebnisse | `AgentMCP.swift`, `AgentTools.swift` | R-X3 |
+| Gemeinsame gefilterte Sicht und `tabs_list`. Ganzer Browser für Claude Code und Codex. Pro verbundenem Programm im Space-Menü umschaltbar | `AgentFolders.swift`, `AgentTools.swift`, `MainWindowController+ContextMenus.swift` | R-A1 |
+| Stopp für laufende und neue Werkzeuge. Aktionslog mit Abschlusszeit, Fehlercode, Freigabe und Profil. Browserkonfiguration meldet obligatorische Freigaben | `AgentControl.swift`, `AgentMCP.swift`, `AgentActionLog.swift`, `AgentBrowserConfig.swift` | R-A3, R-A4 |
+| Fehler-Enum im MCP-Metadatenschema und lokalisierter nächster Schritt. 15 Sprachkataloge, Referenzgenerator, Release-Notiz, XCTest-Datei und Projektgenerator aktualisiert | `JanisAgentPolicy.swift`, `AgentMCP.swift`, `lilo-ui/src/lib/i18n/locales/`, `docs-site/scripts/mcp-tools.json`, `Lilo.xcodeproj/project.pbxproj`, `JanisAgentPhaseOneTests.swift` | §2.4, §6 |
+
+Upstream-Befund: `agentsProfileId()` legte ein persistentes Agentenprofil an. `wipeAgentsProfile()` leerte dessen WebKit-Speicher und Verlauf beim Aktivieren und nach der letzten Nutzung. `agentSpace(in:)` teilte einen Agents-Space je Profil über Aufgabenordner. Die schon vorhandene Option `isolatedSpace(for:create:)` verwendete dagegen einen nicht persistierten Space mit In-Memory-WebKit-Speicher. Phase 1 nutzt diesen Pfad für Standard-Agententabs.
+
+Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte Frames, private Eingaben über Formularfelder, Referenzklick und dokumentgebundenes JavaScript. Werkzeuge ohne sichere Dokumentbindung werden im persönlichen Profil nach der Freigabe abgewiesen. Automatisches Erkennen einer abgelaufenen Arbeitsanmeldung fehlt. Neustart-Persistenz, alle Bestands-XCTest-Klassen, reale MCP-Nutzung und Latenzbudget bleiben für Claudes Prüflauf offen.

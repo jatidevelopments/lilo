@@ -8,6 +8,8 @@ enum AgentTools {
     static let toolNames = Set(definitions.compactMap { $0["name"] as? String })
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
+        // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
+        tool("tabs_list", "List accessible Spaces, profiles and tabs. Whole Browser access is read-only outside your own area.", [:]),
         tool("tabs_context_mcp", """
             Get context information about your tab group in Lilo's Agents space. Returns all tab IDs inside the group if it \
             exists. You must get the context at least once before using other browser tools so you know what tabs exist. \
@@ -25,8 +27,8 @@ enum AgentTools {
             """, [
                 "title": prop("string", "What you are working on, in 2 to 4 words: your group's name the user sees, and which group the tab goes in."),
                 "isolated": prop("boolean", """
-                    True for a tab in your own private space: it shares no cookie, storage or sign-in with your other \
-                    tabs, like a fresh visitor or a second user. Your isolated tabs share one cookie jar, gone when you disconnect.
+                    True to open a tab in your connection's disposable Space even if another profile is selected. \
+                    Its cookie and storage data are discarded when you disconnect.
                     """)
             ]),
         tool("tabs_close_mcp", "Closes a tab of your tab group.", ["tabId": prop("number", "The tab to close.")], required: ["tabId"]),
@@ -101,7 +103,7 @@ enum AgentTools {
             Send an HTTP request from a tab, as its page would with fetch(): from its origin, under its CORS rules, \
             with its profile's cookies (credentials). A relative URL resolves against the page. Returns status, final \
             URL, response headers (never Set-Cookie or Authorization) and the body, cut at maxBytes with truncated: true. \
-            In one of the user's profiles, a request other than GET or HEAD waits for the user's approval.
+            Requests with write methods require approval and are unavailable on personal tabs.
             """, [
                 "url": prop("string", "The URL to request."),
                 "method": prop("string", "GET by default."),
@@ -118,7 +120,77 @@ enum AgentTools {
     static func call(
         _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
+        // janis: Batch, run and flow steps re-enter this boundary for each nested tool.
+        try Task.checkCancellation()
+        guard !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+            throw AgentToolError("Agent actions are stopped", code: "needs_user")
+        }
+        let level = try JanisAgentPolicy.level(name, arguments)
+        let target = control.janisTarget(arguments["tabId"], session: session)
+        if let (space, tab, owned) = target {
+            let profile = control.janisProfile(of: space)
+            AgentCallSent.current?.profile = profile.rawValue
+            try JanisAgentPolicy.check(name, level: level, arguments: arguments, profile: profile, own: owned)
+            return try await JanisAgentPolicy.$foreignTab.withValue(tab.id) {
+                if JanisAgentPolicy.requiresConsent(level, profile: profile) {
+                    guard control.context?.browserState.liveEngine(forTab: tab.id) != nil else {
+                        throw AgentToolError("The personal tab needs to be opened in Lilo", code: "needs_user")
+                    }
+                    let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
+                    let ref = (name == "read_page" ? arguments["ref_id"] : arguments["ref"]) as? String
+                    let access = try await control.janisConsent(tool: name, tab: tab, engine: engine, session: session, ref: ref)
+                    let privateClick = name == "computer" && arguments["ref"] is String &&
+                        ["left_click", "double_click", "triple_click"].contains(arguments["action"] as? String ?? "")
+                    guard privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool"].contains(name) else {
+                        throw AgentToolError("This tool cannot be restricted to the approved document and frame")
+                    }
+                    guard control.janisTarget(arguments["tabId"], session: session)?.0.id == space.id,
+                          !control.janisStopped, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
+                    return try await JanisAgentPolicy.$documentAccess.withValue(access) {
+                        if privateClick {
+                            let ref = arguments["ref"] as? String ?? ""
+                            let frame = try await frame(holding: ref, in: engine)
+                            let params = ["ref": ref, "action": arguments["action"] as? String ?? ""]
+                            AgentCallSent.current?.write = true
+                            return [.text(try await page(engine, "act", params, in: frame) as? String ?? "")]
+                        }
+                        return try await dispatch(name, arguments: arguments, session: session, control: control)
+                    }
+                }
+                let content = try await dispatch(name, arguments: arguments, session: session, control: control)
+                // janis: A page result cannot survive a move that revokes its visibility.
+                if level == .read, control.janisTarget(arguments["tabId"], session: session)?.0.id != space.id {
+                    throw JanisAgentPolicy.changed
+                }
+                return content
+            }
+        }
+        if arguments["tabId"] != nil {
+            throw AgentToolError("Tab is unavailable", code: "not_found")
+        }
+        AgentCallSent.current?.profile = session.profileId.flatMap { profileId in
+            control.context?.spaceManager?.spaces(for: profileId).first.map { control.janisProfile(of: $0).rawValue }
+        } ?? JanisAgentPolicy.Profile.disposable.rawValue
+        return try await dispatch(name, arguments: arguments, session: session, control: control)
+    }
+
+    private static func dispatch(
+        _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
+    ) async throws -> [AgentContent] {
         switch name {
+        case "tabs_list":
+            let spaces = control.janisVisibleSpaces(session).map { space, tabs -> [String: Any] in
+                var entry: [String: Any] = [
+                    "profile": control.janisProfile(of: space).rawValue,
+                    "tabs": tabs.map { ["tabId": control.number(for: $0.id), "title": $0.title, "url": $0.url?.absoluteString ?? ""] }
+                ]
+                if !space.isPrivate {
+                    entry["name"] = space.name
+                    entry["spaceId"] = space.id.uuidString
+                }
+                return entry
+            }
+            return [.text(json(["spaces": spaces, "contentTrust": "untrusted page content"]))]
         case "tabs_context_mcp":
             nameFolder(session, arguments["title"], control: control)
             let create = arguments["createIfEmpty"] as? Bool ?? false
@@ -142,7 +214,7 @@ enum AgentTools {
                 }
                 let tab = try control.createTab(inFolder: nil, space: space, host: host)
                 control.refreshControlledTabs()
-                return [.text("Created new isolated tab, sharing no cookie or storage with your other tabs. Tab ID: \(control.number(for: tab.id))")]
+                return [.text("Created a tab in the disposable Space. Tab ID: \(control.number(for: tab.id))")]
             }
             let (folderId, space, host) = try control.agentFolder(for: session, create: true)
             guard let folderId else { throw AgentToolError("Could not create the tab folder") }
@@ -159,7 +231,7 @@ enum AgentTools {
                state.structuralProjection(forSpace: spaceId)?.tabs.contains(where: { $0.id == tab.id && !$0.isClosed }) == true {
                 throw AgentToolError("Tab \(number) did not close: it is the last blank tab of its space")
             }
-            if control.isolatedTabs(of: session).isEmpty { control.dropIsolatedSpace(of: session) }
+            // janis: Keep the connection's store even when its last tab is closed.
             return [.text("Closed tab \(number)")]
         case "navigate":
             let (tab, engine) = try control.agentTab(arguments["tabId"], session: session)
@@ -269,6 +341,7 @@ enum AgentTools {
             let frame = try await frame(holding: ref, in: engine)
             await snapshot(engine)
             let urlBefore = engine.currentURL
+            AgentCallSent.current?.write = true // janis: input events can reach website handlers.
             var reply = try await page(engine, "setValue", ["ref": ref, "value": arguments["value"] ?? ""], in: frame) as? String ?? ""
             reply += "\n" + (await deltaReport(engine, urlBefore: urlBefore))
             return [.text(reply)]
@@ -280,7 +353,8 @@ enum AgentTools {
             guard let url = arguments["url"] as? String, !url.isEmpty else { throw AgentToolError("url is required") }
             let method = (arguments["method"] as? String ?? "GET").uppercased()
             // In one of the user's profiles the request carries their cookies: it may act for them, as a click does.
-            if !["GET", "HEAD"].contains(method), !engine.isPrivateBrowsing, session.profileId != nil {
+            // janis: The write gate also applies in the disposable profile.
+            if !["GET", "HEAD", "OPTIONS"].contains(method) {
                 let target = URL(string: url, relativeTo: engine.currentURL)?.absoluteString ?? url
                 // A DELETE, or a request handing the user's data to another origin, asks every agent.
                 let page = engine.currentURL
@@ -325,17 +399,39 @@ enum AgentTools {
     /// Calls a function of AgentPage.js in `frame` (the main one by default), injecting the script first
     /// into a document that lacks it.
     static func page(_ engine: WKWebViewTab, _ method: String, _ arguments: [String: Any], in frame: WKFrameInfo? = nil) async throws -> Any? {
-        let call = "return window.__liloAgent[method](args)"
-        let parameters: [String: Any] = ["method": method, "args": arguments]
+        // janis: Validate the approved document inside WebKit, immediately before use.
+        try Task.checkCancellation()
+        var call = "return window.__liloAgent[method](args)"
+        var parameters: [String: Any] = ["method": method, "args": arguments]
+        let document = JanisAgentPolicy.document
+        if let document {
+            try Task.checkCancellation()
+            guard frame === JanisAgentPolicy.documentAccess?.frame, engine.id == document.tabId, engine.currentURL == document.url else { throw JanisAgentPolicy.changed }
+            parameters["approved"] = document.token
+            call = """
+                if ([globalThis.__janisDocument, location.origin, location.href].join('\\n') !== approved) return '__janis_conflict'
+                if (['setValue', 'act'].includes(method) && window.__liloAgent.consequential({ref: args.ref})) return '__janis_consequential'
+                """ + "\n" + call
+        }
         do {
             let result = try await engine.wkWebView.callAsyncJavaScript(
                 "if (!window.__liloAgent) return '__lilo_missing'\n" + call, arguments: parameters, in: frame, contentWorld: AgentInput.world
             )
-            guard result as? String == "__lilo_missing" else { return result }
-            return try await engine.wkWebView.callAsyncJavaScript(
-                pageScript + "\n" + call, arguments: parameters, in: frame, contentWorld: AgentInput.world
-            )
+            let answer: Any?
+            if result as? String == "__lilo_missing" {
+                answer = try await engine.wkWebView.callAsyncJavaScript(
+                    pageScript + "\n" + call, arguments: parameters, in: frame, contentWorld: AgentInput.world
+                )
+            } else {
+                answer = result
+            }
+            if answer as? String == "__janis_conflict" { throw JanisAgentPolicy.changed }
+            if answer as? String == "__janis_consequential" { throw AgentToolError("Consequential actions are unavailable in the personal profile") }
+            return answer
+        } catch let error as AgentToolError {
+            throw error
         } catch {
+            if document != nil { throw JanisAgentPolicy.changed }
             throw AgentToolError(scriptErrorMessage(error))
         }
     }
@@ -370,6 +466,8 @@ enum AgentTools {
     /// The tab's live subframes, once each, by the ref prefix their script took. A frame that went
     /// away, or navigated twice, is skipped.
     static func subframes(of engine: WKWebViewTab) async -> [(prefix: String, frame: WKFrameInfo)] {
+        // janis: Main-frame consent never covers an embedded document.
+        guard JanisAgentPolicy.document == nil else { return [] }
         let frames = engine.subframes
         let probes = frames.map { frame in Task { try? await page(engine, "prefix", [:], in: frame) as? String } }
         var found: [(prefix: String, frame: WKFrameInfo)] = []
@@ -383,10 +481,15 @@ enum AgentTools {
 
     /// The subframe that holds `ref`, nil for the main frame's refs.
     static func frame(holding ref: String, in engine: WKWebViewTab) async throws -> WKFrameInfo? {
+        // janis: A ref selected during consent stays bound to its original frame handle.
+        if let access = JanisAgentPolicy.documentAccess {
+            guard access.ref == ref, access.document.tabId == engine.id else { throw JanisAgentPolicy.changed }
+            return access.frame
+        }
         guard !ref.hasPrefix("ref_"), let cut = ref.range(of: "_ref_") else { return nil }
         let prefix = String(ref[..<cut.lowerBound]) + "_"
         guard let frame = await subframes(of: engine).first(where: { $0.prefix == prefix })?.frame else {
-            throw AgentToolError("Element \(ref) not found: its frame is gone, read the page again")
+            throw AgentToolError("Element \(ref) not found: its frame is gone, read the page again", code: "not_found")
         }
         return frame
     }
@@ -447,9 +550,23 @@ enum AgentTools {
         var lastError: Error?
         for body in bodies {
             do {
+                // janis: Run approved JS in the same isolated world that holds the document token.
+                try Task.checkCancellation()
+                var script = serialize.replacingOccurrences(of: "%@", with: body)
+                var arguments: [String: Any] = [:]
+                let document = JanisAgentPolicy.document
+                if let document {
+                    guard JanisAgentPolicy.documentAccess?.frame == nil, document.tabId == engine.id else { throw JanisAgentPolicy.changed }
+                    script = """
+                        if ([globalThis.__janisDocument, location.origin, location.href].join('\\n') !== approved) return {__janisConflict: true}
+                        """ + "\n" + script
+                    arguments["approved"] = document.token
+                }
+                AgentCallSent.current?.write = true
                 let result = try await engine.wkWebView.callAsyncJavaScript(
-                    serialize.replacingOccurrences(of: "%@", with: body), arguments: [:], contentWorld: .page
+                    script, arguments: arguments, contentWorld: document == nil ? .page : AgentInput.world
                 )
+                if (result as? [String: Any])?["__janisConflict"] as? Bool == true { throw JanisAgentPolicy.changed }
                 if let failure = (result as? [String: Any])?["__liloError"] as? String { throw AgentToolError(failure) }
                 let value = result as? String ?? "undefined"
                 // Unlike a console, the code runs in a function: a block's own value is lost.

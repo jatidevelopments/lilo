@@ -1988,6 +1988,18 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+		"Personal": "私人",
+		"Work": "工作",
+		"Disposable": "一次性",
+		"Own Area": "自己的区域",
+		"Whole Browser": "整个浏览器",
+		"Resume Agent Control": "恢复代理控制",
+		"Confirm the action in Lilo.": "在 Lilo 中确认操作。",
+		"Choose an available Space or tab in Lilo.": "在 Lilo 中选择可用的空间或标签页。",
+		"Read the current tab again.": "重新读取当前标签页。",
+		"Retry when the browser is ready.": "浏览器就绪后重试。",
+		"Choose a supported action.": "选择受支持的操作。",
+		"Check the status on the website.": "在网站上检查状态。",
 		"Staying awake": "保持唤醒中",
 		"Awake, lid closed": "合上屏幕仍保持唤醒",
 		"Waiting for %@": "已等待 %@",

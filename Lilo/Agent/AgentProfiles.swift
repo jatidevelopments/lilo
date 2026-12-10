@@ -13,7 +13,7 @@ extension AgentControl {
         guard let context, let profileManager = context.profileManager else { throw AgentToolError("Lilo is not ready yet") }
         let stored = context.settingsStore?.get(Self.agentsProfileKey).flatMap(UUID.init(uuidString:))
         if let id = profileManager.profiles.first(where: { $0.id == stored })?.id { return id }
-        let created = try profileManager.createProfile(name: "Agents")
+        let created = try profileManager.createProfile(name: "Disposable".localized) // janis: Dedicated legacy agent-profile identity.
         context.settingsStore?.set(Self.agentsProfileKey, value: created.id.uuidString)
         context.engineFactory.agentsProfileId = created.id
         return created.id
@@ -36,49 +36,16 @@ extension AgentControl {
         return true
     }
 
-    /// The agents' profile is shared by every agent working in it: the others would undergo a wipe mid-task.
-    /// Only an agent with open tabs there works in it: every open client connects at its launch, idle or not.
-    /// Waits up to `wait` seconds for the others to close their tabs, switch profile or leave.
-    private func ensureAlone(_ session: AgentSession, wait: Any?) async throws {
-        let deadline = Date().addingTimeInterval(min(max((wait as? NSNumber)?.doubleValue ?? 0, 0), 600))
-        while true {
-            let others = sessions.filter { other in
-                guard other !== session, other.profileId == nil, let spaceId = agentsSpaceId(of: other) else { return false }
-                return agentsSpaceFolders(of: other).contains { !tabs(inFolder: $0.id, spaceId: spaceId).isEmpty }
-            }
-            if others.isEmpty { return }
-            guard Date() < deadline, !session.connection.isClosed else {
-                let holders = others.map { other in
-                    let names = agentsSpaceFolders(of: other).map { "\"\($0.name)\"" }.joined(separator: ", ")
-                    return "\(names) (last active \(Int(-other.lastActivity.timeIntervalSinceNow)) s ago)"
-                }
-                throw AgentToolError("""
-                    Another agent is working in the Agents profile: \(holders.joined(separator: ", ")). It holds it until it closes \
-                    its tabs or disconnects: pass wait (seconds) to wait for that
-                    """)
-            }
-            try await Task.sleep(for: .milliseconds(250))
+    /// An agent starting over discards this connection’s disposable data store.
+    func resetProfile(for session: AgentSession) async throws -> String {
+        if session.profileId != nil {
+            throw AgentToolError("Only disposable profiles can be reset")
         }
-    }
-
-    /// An agent starting over: wipes the agents' profile and reloads its tabs, signed in nowhere.
-    func resetProfile(for session: AgentSession, wait: Any?) async throws -> String {
-        if let profileId = session.profileId {
-            let name = context?.profileManager?.profiles.first { $0.id == profileId }?.name ?? ""
-            throw AgentToolError("You are in the user's profile \(name), which is never reset: switch_profile to Agents first")
-        }
-        try await ensureAlone(session, wait: wait)
-        let (space, _) = try agentSpace(for: session)
-        guard await wipeAgentsProfile() else {
-            throw AgentToolError("The Agents profile holds a space of the user's, so it is not reset")
-        }
-        for folderId in session.folders.values {
-            for tab in tabs(inFolder: folderId, spaceId: space.id) {
-                (context?.windows.window(forTab: tab.id)?.tabManager.engineTab(for: tab.id)
-                    ?? context?.browserState.engine(tabId: tab.id, spaceId: space.id))?.reload()
-            }
-        }
-        return "The Agents profile is reset: no cookie, storage, cache or history left, and your tabs reloaded."
+        // janis: Dropping this connection's in-memory store cannot reset another agent's site data.
+        dropIsolatedSpace(of: session)
+        session.folders.removeAll()
+        refreshControlledTabs()
+        return "The disposable session has been reset."
     }
 
     /// `space`'s profile is going away: the agents working in it go back to their own ephemeral profile, their
@@ -105,7 +72,16 @@ extension AgentControl {
         let user = context.windows.activeWindow?.tabManager.currentSpaceId.flatMap(spaces.space(with:)).flatMap { $0.isPrivate ? nil : $0.profileId }
         let agents = try agentsProfileId()
         return profileManager.profiles.map {
-            ["id": $0.id.uuidString, "name": $0.name, "current": $0.id == current, "usedByUser": $0.id == user, "ephemeral": $0.id == agents]
+            // janis: Existing profile IDs survive migration and carry their role by identity.
+            let role: JanisAgentPolicy.Profile = if $0.id == agents {
+                .disposable
+            } else if context.settingsStore?.get(JanisAgentPolicy.workKey) == $0.id.uuidString {
+                .work
+            } else {
+                .personal
+            }
+            return ["id": $0.id.uuidString, "name": $0.name, "current": $0.id == current, "usedByUser": $0.id == user,
+                    "ephemeral": $0.id == agents, "role": role.rawValue]
         }
     }
 
@@ -115,13 +91,15 @@ extension AgentControl {
     func switchProfile(_ query: String, for session: AgentSession) async throws -> String {
         guard let context, let profileManager = context.profileManager else { throw AgentToolError("Lilo is not ready yet") }
         guard let profile = profileManager.profiles.first(where: {
-            $0.id.uuidString == query || $0.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            $0.id.uuidString == query || (query == "Agents" && $0.id.uuidString == context.settingsStore?.get(Self.agentsProfileKey)) || $0.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }) else { throw AgentToolError("No profile \"\(query)\": list_profiles gives their names") }
         let agents = try agentsProfileId()
         let current = session.profileId ?? agents
         guard current != profile.id else { return "Already in the profile \(profile.name)" }
         if profile.id != agents, !grantedProfiles.contains(Self.grantKey(session, profile.id)) {
-            switch await askConsent(session.clientName, profileName: profile.name) {
+            let consent = await askConsent(session.clientName, profileName: profile.name)
+            AgentCallSent.current?.consent = consent // janis: Profile selection is logged with its grant.
+            switch consent {
             case .allowed:
                 break
             case .denied:
@@ -133,14 +111,14 @@ extension AgentControl {
             }
             grantProfile(profile.id, to: session)
         }
-        // Read again: another call of the session may have switched while the user was asked.
-        let source = agentsSpace(in: session.profileId ?? agents)
-        let target = try agentSpace(in: profile.id).space
-        if let source { try moveFolders(of: session, from: source, to: target) }
+        // janis: Changing the destination for new tabs never transfers a tab across profiles.
+        try Task.checkCancellation()
+        guard session.profileId ?? agents == current, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
+        session.folders.removeAll()
         session.profileId = profile.id == agents ? nil : profile.id
         refreshControlledTabs()
         publishActivity()
-        return "Now in the profile \(profile.name): your tabs moved to it and reload with its sign-ins."
+        return "Selected profile \(profile.name) for new tabs."
     }
 
     private var grantedProfiles: Set<String> {

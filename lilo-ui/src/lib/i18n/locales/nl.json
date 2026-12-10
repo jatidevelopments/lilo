@@ -1988,6 +1988,18 @@
 		"selectRow": "{title} selecteren"
 	},
 	"native": {
+		"Personal": "Privé",
+		"Work": "Werk",
+		"Disposable": "Tijdelijk",
+		"Own Area": "Eigen gebied",
+		"Whole Browser": "Hele browser",
+		"Resume Agent Control": "Agentbediening hervatten",
+		"Confirm the action in Lilo.": "Bevestig de actie in Lilo.",
+		"Choose an available Space or tab in Lilo.": "Kies een beschikbare ruimte of tab in Lilo.",
+		"Read the current tab again.": "Lees de huidige tab opnieuw.",
+		"Retry when the browser is ready.": "Probeer opnieuw zodra de browser klaar is.",
+		"Choose a supported action.": "Kies een ondersteunde actie.",
+		"Check the status on the website.": "Controleer de status op de website.",
 		"Staying awake": "Blijft wakker",
 		"Awake, lid closed": "Wakker, klep gesloten",
 		"Waiting for %@": "Wacht al %@",

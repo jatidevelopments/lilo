@@ -32,14 +32,18 @@ enum AgentMCP {
             guard session.authorization != nil else { return error(id: id, code: -32002, message: "Call initialize first") }
             if method == "tools/call" {
                 if session.isUnanswered { ask(session, control: control) }
-                let text = if session.isRefused {
-                    "The user did not allow \(session.clientName) to control Lilo: ask them to allow it, then reconnect the lilo MCP server"
-                } else if (control.context?.windows.windows.isEmpty ?? true) || control.backgroundHost.isOn {
-                    "Lilo asked the user in a notification to allow \(session.clientName): ask them to answer it (or to open a Lilo window if its notifications are off), then call the tool again"
-                } else {
-                    "Lilo is waiting for the user to allow \(session.clientName): ask them to answer the prompt under Lilo's address bar, then call the tool again"
+                // janis: Program approval failures use the same tool error format and log.
+                let name = params["name"] as? String ?? ""
+                let failure = AgentToolError(
+                    session.isRefused ? "The user did not allow \(session.clientName) to control Lilo"
+                                      : "Lilo is waiting for the user to allow \(session.clientName)",
+                    code: "needs_user", consent: session.isRefused ? .denied : nil
+                )
+                if control.context?.settingsStore?.get(AgentActionLog.settingKey) != "false" {
+                    control.actionLog.record(tool: name, arguments: [:], session: session, host: nil,
+                                             ok: false, code: failure.code, possibleCommit: false, startedAt: Date(), consent: failure.consent)
                 }
-                return result(id: id, ["content": [AgentContent.text("[needs_user] " + text).json], "isError": true, "_meta": ["lilo/errorCode": "needs_user"]])
+                return result(id: id, failureReply(failure))
             }
         }
         switch method {
@@ -67,6 +71,10 @@ enum AgentMCP {
             return result(id: id, [
                 "protocolVersion": supportedProtocolVersions.contains(requested) ? requested : supportedProtocolVersions.last ?? "",
                 "capabilities": ["tools": [String: Any]()],
+                "_meta": ["lilo/toolErrorSchema": ["type": "object", "required": ["lilo/errorCode", "lilo/nextStep"], "properties": [
+                    "lilo/errorCode": ["type": "string", "enum": JanisToolCode.allCases.map(\.rawValue)],
+                    "lilo/nextStep": ["type": "string"]
+                ]]], // janis: Advertise the result metadata contract without changing MCP content types.
                 "serverInfo": [
                     "name": "lilo",
                     "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -116,7 +124,7 @@ enum AgentMCP {
                         control.publishActivity()
                         if let tab { control.sleepWhenIdle(tabNumber: tab) }
                     }
-                    if let tab { await control.wake(tabNumber: tab) }
+                    // janis: The validated target is woken by agentTab after the policy check.
                     return try await AgentTools.call(name, arguments: arguments, session: session, control: control)
                 }
             }
@@ -140,18 +148,21 @@ enum AgentMCP {
                 }
             }
             defer { heartbeat?.cancel() }
-            // The profile tools bound their own waits, which may take minutes; a script may ask for its own.
+            // A script may ask for its own deadline.
             let takesTimeout = name == "javascript_tool" || name == "run"
             let timeout = takesTimeout ? (arguments["timeout"] as? NSNumber).map { min(max($0.doubleValue, 1), 600) } : nil
-            let deadline = name.hasSuffix("_profile") ? nil : timeout ?? toolDeadline
+            let deadline = timeout ?? toolDeadline
             // Cancelled once the call ends, so it stops holding the call's result.
             var timer: Task<Void, Never>?
-            defer { timer?.cancel() }
+            defer {
+                timer?.cancel()
+                session.janisStops[callId] = nil
+            }
             let record = { (ok: Bool, code: String?) in
-                guard control.context?.settingsStore?.get(AgentActionLog.settingKey) != "false", AgentTools.toolNames.contains(name) else { return }
+                guard control.context?.settingsStore?.get(AgentActionLog.settingKey) != "false" else { return }
                 control.actionLog.record(
                     tool: name, arguments: arguments, session: session, host: control.actionHost(arguments, session: session),
-                    ok: ok, code: code, possibleCommit: sent.write, startedAt: startedAt
+                    ok: ok, code: code, possibleCommit: sent.write, startedAt: startedAt, consent: sent.consent, profile: sent.profile
                 )
             }
             do {
@@ -163,41 +174,59 @@ enum AgentMCP {
                             finished = true
                             continuation.resume(with: outcome)
                         }
+                        // janis: Stopping does not wait for an in-flight WebKit call.
+                        session.janisStops[callId] = {
+                            work.cancel()
+                            finish(.failure(AgentToolError("Agent actions are stopped", code: sent.write ? "unclear_outcome" : "needs_user")))
+                        }
+                        if control.janisStopped || session.janisStopped { session.janisStops[callId]?() }
                         Task { finish(await work.result) }
-                        guard let deadline else { return }
                         timer = Task {
                             try? await Task.sleep(for: .seconds(deadline))
                             guard !Task.isCancelled else { return }
                             work.cancel()
                             finish(.failure(AgentToolError("\(name) did not finish within \(Int(deadline)) s and was stopped: the page may be busy or unresponsive"
-                                + (takesTimeout ? " (pass timeout for a longer limit)" : ""))))
+                                + (takesTimeout ? " (pass timeout for a longer limit)" : ""), code: "busy")))
                         }
                     }
                 } onCancel: {
                     work.cancel()
                 }
+                try Task.checkCancellation()
+                if control.janisStopped { throw AgentToolError("Agent actions are stopped", code: "needs_user") }
                 record(true, nil)
-                // A successful call becomes a step while a flow records: locate reads its live element.
                 if session.flow != nil { await AgentFlows.record(name, arguments: arguments, session: session, control: control) }
-                return result(id: id, ["content": (warning.map(AgentContent.text) + content).map(\.json)])
-            } catch {
-                let code = (error as? AgentToolError)?.code
-                record(false, code)
-                // A call the user refused is still the flow's intent: it records, and replay asks again.
-                if session.flow != nil { await AgentFlows.record(name, arguments: arguments, session: session, control: control) }
-                let commit = sent.write ? ["It may have reached the site already: read the page or the data back before trying again, or it may happen twice."] : []
-                let text = (warning + [(code.map { "[\($0)] " } ?? "") + error.localizedDescription] + commit).joined(separator: "\n")
-                var reply: [String: Any] = ["content": [AgentContent.text(text).json], "isError": true]
-                var meta: [String: Any] = [:]
-                meta["lilo/errorCode"] = code
-                if let consent = (error as? AgentToolError)?.consent { meta["lilo/consent"] = consent.rawValue }
-                if sent.write { meta["lilo/possibleCommit"] = true }
-                if !meta.isEmpty { reply["_meta"] = meta }
+                // janis: Label at the protocol boundary, including composite calls and images.
+                let page = tab != nil || ["run", "browser_batch", "flow_run", "tabs_list", "tabs_context_mcp"].contains(name)
+                var reply: [String: Any] = ["content": (warning.map(AgentContent.text) + content).map(\.json)]
+                if page {
+                    reply["_meta"] = ["lilo/contentTrust": "untrusted page content"]
+                    reply["content"] = (warning.map(AgentContent.text) + content).map {
+                        $0.json.merging(["_meta": ["lilo/contentTrust": "untrusted page content"]]) { current, _ in current }
+                    }
+                }
                 return result(id: id, reply)
+            } catch {
+                let source = error as? AgentToolError
+                let interrupted = control.janisStopped || Task.isCancelled || source?.code == "busy"
+                let code = sent.write && interrupted ? "unclear_outcome" : source?.code ?? "unsupported"
+                let failure = AgentToolError(source?.message ?? "The browser could not complete the action", code: code, consent: source?.consent ?? sent.consent)
+                record(false, failure.code)
+                return result(id: id, failureReply(failure, possibleCommit: sent.write))
             }
         default:
             return self.error(id: id, code: -32601, message: "Method not found: \(method)")
         }
+    }
+
+    // janis: A single machine-readable recovery instruction accompanies each tool error.
+    private static func failureReply(_ failure: AgentToolError, possibleCommit: Bool = false) -> [String: Any] {
+        let code = JanisToolCode(rawValue: failure.code ?? "") ?? .unsupported
+        var meta = ["lilo/errorCode": code.rawValue, "lilo/nextStep": code.nextStep]
+        if let consent = failure.consent { meta["lilo/consent"] = consent.rawValue }
+        var metadata: [String: Any] = meta
+        if possibleCommit { metadata["lilo/possibleCommit"] = true }
+        return ["content": [AgentContent.text("[\(code.rawValue)] \(failure.message)\n\(code.nextStep)").json], "isError": true, "_meta": metadata]
     }
 
     private static func welcome(_ session: AgentSession, control: AgentControl) {
@@ -280,4 +309,8 @@ struct AgentToolError: LocalizedError {
 final class AgentCallSent {
     @TaskLocal static var current: AgentCallSent?
     var write = false
+    // janis: Recorded per call, even when a session has concurrent tools.
+    var consent: ConsentAnswer?
+    var profile: String?
+    var approval: JanisAgentPolicy.ActionApproval?
 }

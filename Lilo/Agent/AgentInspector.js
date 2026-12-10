@@ -797,7 +797,13 @@
     }
   }
 
-  async function archive(matches) {
+  // janis: Filter both header shapes before serializing network data.
+  function visibleHeaders(headers, redactCookies) {
+    if (!redactCookies || !headers) return headers
+    return Object.fromEntries(Object.entries(headers).filter(([name]) => !['cookie', 'set-cookie', 'cookie2', 'set-cookie2'].includes(name.toLowerCase())))
+  }
+
+  async function archive(matches, redactCookies) {
     const pairs = headers => Object.entries(headers ?? {}).map(([name, value]) => ({ name, value: String(value) }))
     const entries = await Promise.all(matches.map(async ([requestId, entry]) => {
       const described = describe(entry)
@@ -809,12 +815,12 @@
         startedDateTime: new Date((entry.walltime ?? 0) * 1000).toISOString(),
         time: described.durationMs ?? 0,
         request: {
-          method: described.method, url: described.url, httpVersion: '', headers: pairs(entry.request.headers), queryString, cookies: [],
+          method: described.method, url: described.url, httpVersion: '', headers: pairs(visibleHeaders(entry.request.headers, redactCookies)), queryString, cookies: [],
           headersSize: -1, bodySize: entry.request.postData?.length ?? 0,
           ...(entry.request.postData ? { postData: { mimeType: contentType, text: entry.request.postData } } : {})
         },
         response: {
-          status: described.status ?? 0, statusText: described.statusText ?? '', httpVersion: '', headers: pairs(entry.response?.headers),
+          status: described.status ?? 0, statusText: described.statusText ?? '', httpVersion: '', headers: pairs(visibleHeaders(entry.response?.headers, redactCookies)),
           cookies: [], content: { size: described.sizeBytes ?? -1, mimeType: described.mimeType ?? '', ...raw },
           redirectURL: '', headersSize: -1, bodySize: described.transferBytes ?? -1
         },
@@ -1074,7 +1080,7 @@
     },
     // One request in full, the most recent matching; with all, every matching one, oldest first; with
     // har, every matching one as a HAR archive.
-    async response({ url = '', requestId: id, method, all = false, har = false, responseBody = true, maxChars }) {
+    async response({ url = '', requestId: id, method, all = false, har = false, responseBody = true, maxChars, redactCookies = false }) {
       drainBackendMessages()
       const matches = id != null
         ? [...requests].filter(([requestId]) => requestId === String(id))
@@ -1083,7 +1089,7 @@
         throw new Error(id != null ? `No request ${id}` : `No request to ${url || 'any URL'} since the inspector connected: reload the tab, then ask again`)
       }
       if (all || har) await finished(matches.slice(-200).map(([, entry]) => entry))
-      if (har) return JSON.stringify(await archive(matches))
+      if (har) return JSON.stringify(await archive(matches, redactCookies))
       if (all) {
         const origin = Math.min(...matches.map(([, entry]) => entry.startedAt))
         const listed = await Promise.all(matches.slice(-200).map(async ([requestId, entry]) => {
@@ -1098,7 +1104,7 @@
       const exact = matches.filter(([, entry]) => entry.request.url === url)
       const [requestId, entry] = (exact.length ? exact : matches).at(-1)
       await finished([entry])
-      const result = { requestId, ...describe(entry), requestHeaders: entry.request.headers, responseHeaders: entry.response?.headers ?? null }
+      const result = { requestId, ...describe(entry), requestHeaders: visibleHeaders(entry.request.headers, redactCookies), responseHeaders: visibleHeaders(entry.response?.headers, redactCookies) ?? null }
       if (entry.request.postData) result.requestBody = cut(entry.request.postData, maxChars ?? 5000)
       if (!responseBody) return JSON.stringify(result, null, 2)
       const { raw, ...shown } = await body(requestId, entry, maxChars ?? 5000)

@@ -1988,6 +1988,18 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
+		"Personal": "個人用",
+		"Work": "仕事用",
+		"Disposable": "使い捨て",
+		"Own Area": "自分の領域",
+		"Whole Browser": "ブラウザ全体",
+		"Resume Agent Control": "エージェントの操作を再開",
+		"Confirm the action in Lilo.": "Liloで操作を承認してください。",
+		"Choose an available Space or tab in Lilo.": "Liloで利用できるスペースかタブを選んでください。",
+		"Read the current tab again.": "現在のタブを読み直してください。",
+		"Retry when the browser is ready.": "ブラウザの準備ができたら再試行してください。",
+		"Choose a supported action.": "対応している操作を選んでください。",
+		"Check the status on the website.": "ウェブサイトで状態を確認してください。",
 		"Staying awake": "スリープを防止中",
 		"Awake, lid closed": "蓋を閉じた状態でスリープを防止中",
 		"Waiting for %@": "%@待機中",

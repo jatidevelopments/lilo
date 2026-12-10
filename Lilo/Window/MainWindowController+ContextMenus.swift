@@ -657,9 +657,27 @@ extension MainWindowController {
         if context.browserState.spaceTabState(forSpace: targetSpaceId)?.tree.unpinned.isEmpty != false { clear.action = nil }
         let restore = menu.addItem("Restore Closed Tab".localized, icon: .restoreClosedTab) { _ = self.restoreClosedTabStateFirst() }
         if context.recentlyClosed.recentEntries.isEmpty { restore.action = nil }
-        if context.settingsStore?.agentsSpaceIds.contains(targetSpaceId) == true, !context.agentControl.sessions.isEmpty {
+        // janis: A stopped call may be working in a user Space.
+        let agents = context.agentControl
+        if !agents.sessions.isEmpty || agents.janisStopped {
             menu.addItem(.separator())
-            menu.addItem("Stop Agents".localized, icon: .stopAgents) { self.context.agentControl.stopAll() }
+            if agents.janisStopped {
+                menu.addItem("Resume Agent Control".localized, icon: .stopAgents) {
+                    agents.setEnabled(true)
+                }
+            } else {
+                menu.addItem("Stop Agents".localized, icon: .stopAgents) { agents.stopAll() }
+                var programs: Set<String> = []
+                for session in agents.sessions where session.isAuthorized && session.conversationSpaceId == nil {
+                    let key = agents.janisScopeKey(session)
+                    guard programs.insert(key).inserted else { continue }
+                    let whole = agents.janisWholeBrowser(session)
+                    let label = (whole ? "Own Area".localized : "Whole Browser".localized)
+                    menu.addItem("\(AgentControl.displayName(session.clientName)): \(label)", icon: .stopAgents) {
+                        self.context.settingsStore?.set(key, value: whole ? "own" : "whole")
+                    }
+                }
+            }
         }
         presentContextMenu(menu, anchorRect: anchorRect)
     }

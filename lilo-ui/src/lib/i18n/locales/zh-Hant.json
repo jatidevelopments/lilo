@@ -1988,6 +1988,18 @@
 		"selectRow": "選取 {title}"
 	},
 	"native": {
+		"Personal": "私人",
+		"Work": "工作",
+		"Disposable": "拋棄式",
+		"Own Area": "自己的區域",
+		"Whole Browser": "整個瀏覽器",
+		"Resume Agent Control": "恢復代理程式控制",
+		"Confirm the action in Lilo.": "在 Lilo 中確認操作。",
+		"Choose an available Space or tab in Lilo.": "在 Lilo 中選擇可用的空間或分頁。",
+		"Read the current tab again.": "重新讀取目前的分頁。",
+		"Retry when the browser is ready.": "瀏覽器就緒後再試。",
+		"Choose a supported action.": "選擇受支援的操作。",
+		"Check the status on the website.": "在網站上檢查狀態。",
 		"Staying awake": "保持喚醒中",
 		"Awake, lid closed": "上蓋已闔上，保持喚醒",
 		"Waiting for %@": "已等待 %@",

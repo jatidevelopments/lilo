@@ -1988,6 +1988,18 @@
 		"selectRow": "{title} öğesini seç"
 	},
 	"native": {
+		"Personal": "Kişisel",
+		"Work": "İş",
+		"Disposable": "Geçici",
+		"Own Area": "Kendi alanı",
+		"Whole Browser": "Tüm tarayıcı",
+		"Resume Agent Control": "Ajan denetimini sürdür",
+		"Confirm the action in Lilo.": "İşlemi Lilo’da onaylayın.",
+		"Choose an available Space or tab in Lilo.": "Lilo’da erişilebilir bir alan veya sekme seçin.",
+		"Read the current tab again.": "Geçerli sekmeyi yeniden okuyun.",
+		"Retry when the browser is ready.": "Tarayıcı hazır olduğunda yeniden deneyin.",
+		"Choose a supported action.": "Desteklenen bir işlem seçin.",
+		"Check the status on the website.": "Durumu web sitesinde kontrol edin.",
 		"Staying awake": "Uyanık kalıyor",
 		"Awake, lid closed": "Uyanık, kapak kapalı",
 		"Waiting for %@": "%@ süredir bekliyor",

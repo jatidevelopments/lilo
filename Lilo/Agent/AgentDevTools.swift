@@ -223,6 +223,9 @@ enum AgentDevTools {
             var options: [String: Any] = ["url": arguments["url"] as? String ?? "", "all": arguments["all"] as? Bool ?? false]
             let har = arguments["har"] as? Bool ?? false
             options["har"] = har
+            // janis: WebKit inspector headers are filtered before formatting or saving a HAR.
+            let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
+            options["redactCookies"] = !control.janisDisposableStore(engine, session: session)
             options["method"] = arguments["method"] as? String
             options["responseBody"] = arguments["responseBody"] as? Bool ?? true
             if let id = arguments["requestId"], !(id is NSNull) { options["requestId"] = "\(id)" }
@@ -233,8 +236,11 @@ enum AgentDevTools {
             return [.text("Saved the requests to \(url.path)")]
         case "cookies":
             let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
-            let (space, _) = try control.agentSpace(for: session)
-            let tabs = session.folders.values.flatMap { control.tabs(inFolder: $0, spaceId: space.id) } + control.isolatedTabs(of: session)
+            // janis: The live store must belong to this connection, even if a tab changed profiles.
+            guard control.janisDisposableStore(engine, session: session), let spaceId = session.isolatedSpaceId else {
+                throw AgentToolError("Cookie values are available only in the disposable profile")
+            }
+            let tabs = session.folders.values.flatMap { control.tabs(inFolder: $0, spaceId: spaceId) } + control.isolatedTabs(of: session)
             var hosts = Set(tabs.compactMap { $0.url?.host() })
             if let host = engine.currentURL?.host() { hosts.insert(host) }
             return [.text(try await cookies(arguments, store: engine.wkWebView.configuration.websiteDataStore.httpCookieStore, hosts: hosts))]

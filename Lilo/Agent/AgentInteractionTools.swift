@@ -111,20 +111,16 @@ enum AgentInteractionTools {
                     """),
                 "timeout": AgentTools.prop("number", "Seconds before the run is stopped, 55 by default, up to 600. Past 60 s your MCP client may stop waiting first, unless it takes progress notifications.")
             ], required: ["code"]),
+        // janis: Profiles select the destination for new tabs and never transfer existing tabs.
         AgentTools.tool("list_profiles", """
-            Lilo's profiles, each with its own cookies and sign-ins. Your tabs run in the one marked current: by default \
-            the ephemeral Agents profile, signed in nowhere and wiped after the last agent in it. usedByUser marks the \
-            profile the user works in now, where their sign-ins are.
+            List profiles and their roles. New tabs use the current profile. The default is a disposable Space             with a separate store for each connection.
             """, [:]),
         AgentTools.tool("switch_profile", """
-            Move your tabs to another profile, to act with its sign-ins: they reload there. Other agents stay in \
-            their own profile. The user allows each profile once.
+            Select the profile for new tabs. Lilo asks before selecting a user profile. Existing tabs stay in their Space.
             """, ["profile": AgentTools.prop("string", "The profile's name or id, from list_profiles.")], required: ["profile"]),
         AgentTools.tool("reset_profile", """
-            Start over signed in nowhere: wipes the ephemeral Agents profile (cookies, storage, cache, history) and reloads \
-            your tabs. Only that profile, never one of the user's; refused while another agent has tabs in it, unless wait \
-            lets it finish first.
-            """, ["wait": AgentTools.prop("number", "Seconds to wait for other agents to close their tabs, up to 600 (default 0).")])
+            Close this connection's disposable tabs and drop their in-memory store.
+            """, [:])
     ]
 
     static func call(
@@ -173,8 +169,13 @@ enum AgentInteractionTools {
                 throw AgentToolError("No file at \(missing.path)")
             }
             for index in urls.indices { urls[index] = try await control.approveUpload(urls[index], engine: engine, session: session) }
-            engine.pendingAgentUploads = urls
             await AgentTools.snapshot(engine)
+            try Task.checkCancellation() // janis: No file is handed to WebKit after a stop.
+            if let approval = AgentCallSent.current?.approval {
+                try await control.janisValidate(approval, engine: engine, session: session)
+            }
+            AgentCallSent.current?.write = true
+            engine.pendingAgentUploads = urls
             let urlBefore = engine.currentURL
             // The input itself is clicked, not the point it sits at: sites hide it under their own button.
             if let ref = arguments["ref"] as? String {
@@ -216,6 +217,11 @@ enum AgentInteractionTools {
             }
             await AgentTools.snapshot(engine)
             let urlBefore = engine.currentURL
+            try Task.checkCancellation() // janis: A stop during snapshot cancels the drop.
+            if let approval = AgentCallSent.current?.approval {
+                try await control.janisValidate(approval, engine: engine, session: session)
+            }
+            AgentCallSent.current?.write = true
             let dropped = try await AgentTools.page(engine, "dropFile", target, in: frame) as? String ?? ""
             return [.text(dropped + "\n" + (await AgentTools.deltaReport(engine, urlBefore: urlBefore)))]
         case "gif_creator":
@@ -262,7 +268,7 @@ enum AgentInteractionTools {
         case "list_profiles":
             return [.text(AgentTools.json(try control.profileList(for: session)))]
         case "reset_profile":
-            return [.text(try await control.resetProfile(for: session, wait: arguments["wait"]))]
+            return [.text(try await control.resetProfile(for: session))]
         case "switch_profile":
             return [.text(try await control.switchProfile(arguments["profile"] as? String ?? "", for: session))]
         // Claude in Chrome's browser pickers: not listed (Lilo is the one browser), answered for a client that calls them anyway.
@@ -311,20 +317,28 @@ enum AgentInteractionTools {
             }
         }
         if action == "screenshot" || action == "zoom" { try await AgentDevTools.refuseTextLeaks(tabId: tab.id, control: control) }
-        if pressesEnter { AgentCallSent.current?.write = true }
         let loadsBefore = control.captures[tab.id].map { Set($0.indexByLoad.keys) } ?? []
         let reportsDelta = Self.deltaActions.contains(action)
         let urlBefore = reportsDelta ? engine.currentURL : nil
         if reportsDelta { await AgentTools.snapshot(engine) }
+        try Task.checkCancellation() // janis: Snapshot and approval yield to Stop Agents.
+        if let approval = AgentCallSent.current?.approval, allowed {
+            try await control.janisValidate(approval, engine: engine, session: session)
+        }
+        if pressesEnter { AgentCallSent.current?.write = true }
         switch action {
         case let refAction where frame != nil && ["left_click", "right_click", "double_click", "triple_click", "hover", "scroll_to"].contains(refAction):
             let parameters: [String: Any] = ["ref": arguments["ref"] ?? "", "action": action, "modifiers": arguments["modifiers"] ?? ""]
-            reply = try await AgentTools.page(engine, "act", parameters, in: frame) as? String ?? ""
             if ["left_click", "double_click", "triple_click"].contains(action) { AgentCallSent.current?.write = true }
+            reply = try await AgentTools.page(engine, "act", parameters, in: frame) as? String ?? ""
         case "left_click", "right_click", "double_click", "triple_click":
             let point = try await point(of: arguments, engine: engine)
             // Named before the click, which may leave the page: a click that missed its target shows at once.
             let hit = await hitAt(point, engine: engine)
+            try Task.checkCancellation() // janis: Hit testing can suspend for WebKit.
+            if let approval = AgentCallSent.current?.approval, allowed {
+                try await control.janisValidate(approval, engine: engine, session: session)
+            }
             if action != "right_click" { AgentCallSent.current?.write = true }
             let clicks = ["double_click": 2, "triple_click": 3][action] ?? 1
             await AgentInput.click(webView, at: point, button: action == "right_click" ? .right : .left, clickCount: clicks, modifiers: modifiers)
@@ -341,7 +355,10 @@ enum AgentInteractionTools {
             reply = "Inserted"
         case "key":
             guard let keys = arguments["text"] as? String, !keys.isEmpty else { throw AgentToolError("text holds the keys to press") }
-            for _ in 0..<Int(min(max(number(arguments["repeat"]) ?? 1, 1), 100)) { await AgentInput.key(webView, chord: keys) }
+            for _ in 0..<Int(min(max(number(arguments["repeat"]) ?? 1, 1), 100)) {
+                try Task.checkCancellation() // janis: Do not start another key action after a stop.
+                await AgentInput.key(webView, chord: keys)
+            }
             reply = "Pressed \(keys)"
         case "wait":
             try await Task.sleep(for: .seconds(min(max(number(arguments["duration"]) ?? 1, 0), 10)))

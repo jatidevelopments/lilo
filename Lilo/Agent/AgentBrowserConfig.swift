@@ -39,7 +39,7 @@ enum AgentBrowserConfig {
             throw AgentToolError("Lilo is not ready yet")
         }
         let profile = session.profileId
-            .flatMap { id in context.profileManager?.profiles.first { $0.id == id }?.name } ?? "Agents"
+            .flatMap { id in context.profileManager?.profiles.first { $0.id == id }?.name } ?? "Disposable".localized // janis: The default is per connection.
         return [
             "lilo": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             "app": Bundle.main.bundleIdentifier ?? "", // janis: fork identity (R-F1)
@@ -49,7 +49,7 @@ enum AgentBrowserConfig {
             ],
             "agent": [
                 "profile": profile,
-                "askBeforeActions": store.get(AgentControl.asksBeforeActionsKey) != "false",
+                "askBeforeActions": true, // janis: Recognized consequential actions always ask.
                 "actionLog": store.get(AgentActionLog.settingKey) != "false"
             ]
         ]

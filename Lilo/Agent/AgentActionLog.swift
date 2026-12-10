@@ -67,13 +67,18 @@ final class AgentActionLog {
     /// Appends the call as one line, off the main thread.
     func record(
         tool: String, arguments: [String: Any], session: AgentSession, host: String?,
-        ok: Bool, code: String?, possibleCommit: Bool, startedAt: Date
+        ok: Bool, code: String?, possibleCommit: Bool, startedAt: Date,
+        consent: ConsentAnswer? = nil, profile: String? = nil
     ) {
         var line: [String: Any] = [
             "ts": startedAt.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
             "tool": tool, "args": Self.redact(arguments), "ok": ok,
             "duration_ms": Int(Date().timeIntervalSince(startedAt) * 1000)
         ]
+        // janis: Explicit completion time keeps the record useful across a wall-clock change.
+        line["endedAt"] = Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        line["consent"] = consent?.rawValue ?? "not_required"
+        line["profile"] = profile as Any? ?? NSNull()
         if let code { line["code"] = code }
         if possibleCommit { line["possibleCommit"] = true }
         if let tab = (arguments["tabId"] as? NSNumber)?.intValue { line["tabId"] = tab }
@@ -138,9 +143,7 @@ final class AgentActionLog {
 extension AgentControl {
     /// The host of the page in the tab the call named, without opening or waking anything.
     func actionHost(_ arguments: [String: Any], session: AgentSession) -> String? {
-        guard let number = (arguments["tabId"] as? NSNumber)?.intValue, let (space, _) = try? agentSpace(for: session) else { return nil }
-        let tab = session.folders.values.lazy.flatMap { self.tabs(inFolder: $0, spaceId: space.id) }.first { self.tabNumbers[$0.id] == number }
-            ?? isolatedTabs(of: session).first { tabNumbers[$0.id] == number }
-        return tab?.url?.host
+        // janis: A log lookup cannot create a Space or bypass visibility.
+        janisTarget(arguments["tabId"], session: session)?.1.url?.host
     }
 }

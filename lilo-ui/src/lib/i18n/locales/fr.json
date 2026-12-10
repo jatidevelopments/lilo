@@ -1988,6 +1988,18 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Personal": "Personnel",
+		"Work": "Travail",
+		"Disposable": "Jetable",
+		"Own Area": "Espace propre",
+		"Whole Browser": "Navigateur entier",
+		"Resume Agent Control": "Réactiver le contrôle des agents",
+		"Confirm the action in Lilo.": "Confirmez l’action dans Lilo.",
+		"Choose an available Space or tab in Lilo.": "Choisissez un espace ou un onglet accessible dans Lilo.",
+		"Read the current tab again.": "Relisez l’onglet actuel.",
+		"Retry when the browser is ready.": "Réessayez quand le navigateur sera prêt.",
+		"Choose a supported action.": "Choisissez une action prise en charge.",
+		"Check the status on the website.": "Vérifiez l’état sur le site.",
 		"Staying awake": "Reste éveillé",
 		"Awake, lid closed": "Éveillé, capot fermé",
 		"Waiting for %@": "Attend depuis %@",

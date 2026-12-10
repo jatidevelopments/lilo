@@ -1988,6 +1988,18 @@
 		"selectRow": "Выбрать {title}"
 	},
 	"native": {
+		"Personal": "Личный",
+		"Work": "Рабочий",
+		"Disposable": "Временный",
+		"Own Area": "Своя область",
+		"Whole Browser": "Весь браузер",
+		"Resume Agent Control": "Возобновить управление агентами",
+		"Confirm the action in Lilo.": "Подтвердите действие в Lilo.",
+		"Choose an available Space or tab in Lilo.": "Выберите доступное пространство или вкладку в Lilo.",
+		"Read the current tab again.": "Прочитайте текущую вкладку заново.",
+		"Retry when the browser is ready.": "Повторите попытку, когда браузер будет готов.",
+		"Choose a supported action.": "Выберите поддерживаемое действие.",
+		"Check the status on the website.": "Проверьте статус на сайте.",
 		"Staying awake": "Сон отключён",
 		"Awake, lid closed": "Сон отключён, крышка закрыта",
 		"Waiting for %@": "Ожидание: %@",

@@ -113,8 +113,15 @@ final class AgentControl {
         return inspector
     }
 
+    // janis: A stopped browser stays stopped until the user enables agent control again.
+    private(set) var janisStopped = false
+
     func setEnabled(_ enabled: Bool) {
         if enabled {
+            if janisStopped {
+                for session in sessions where session.janisStopped { session.connection.close(); end(session) }
+            }
+            janisStopped = false
             guard server == nil else { return }
             let server = AgentSocketServer(path: socketURL) { [weak self] in self?.accept($0) }
             do {
@@ -126,6 +133,7 @@ final class AgentControl {
             }
         } else {
             stopAll()
+            for session in sessions { session.connection.close(); end(session) }
             server?.stop()
             server = nil
         }
@@ -162,10 +170,17 @@ final class AgentControl {
 
     /// Stopped for good: no reconnection takes the sessions back.
     func stopAll() {
+        // janis: Finish in-flight MCP replies before tearing down connections.
+        janisStopped = true
         for session in sessions {
-            session.connection.close()
-            end(session)
+            session.janisStopped = true
+            for stop in Array(session.janisStops.values) { stop() }
+            dropIsolatedSpace(of: session)
+            session.actedOn.removeAll()
+            session.folders.removeAll()
         }
+        refreshControlledTabs()
+        publishActivity()
     }
 
     private var activityPending = false
@@ -521,9 +536,8 @@ final class AgentControl {
         _ kind: String, target: [String: Any] = [:], label: String? = nil, sensitive: Bool = false,
         frame: WKFrameInfo?, engine: WKWebViewTab, session: AgentSession
     ) async throws -> Bool {
-        let globalAsks = context?.settingsStore?.get(Self.asksBeforeActionsKey) != "false"
         let site = engine.currentURL?.host() ?? ""
-        guard AgentClientPermission.asks(sensitive: true, site: site, globalAsks: globalAsks, globalSites: alwaysAllowedSites, client: nil) else { return false }
+        var approvedFrame = frame
         var found = label.map { ($0, sensitive) }
         if found == nil {
             let answer = try await AgentTools.page(engine, "consequential", target, in: frame)
@@ -532,18 +546,29 @@ final class AgentControl {
             if found == nil, (answer as? [String: Any])?["inFrame"] != nil {
                 for (_, subframe) in await AgentTools.subframes(of: engine) {
                     found = (try? await AgentTools.page(engine, "consequential", target, in: subframe)).flatMap(Self.classified)
-                    if found != nil { break }
+                    if found != nil { approvedFrame = subframe; break }
                 }
             }
         }
-        guard let (label, sensitive) = found else { return false }
-        let client = clientPermissions[AgentClientConfig.Client(clientName: session.clientName)?.rawValue ?? session.clientName]
-        guard AgentClientPermission.asks(
-            sensitive: sensitive, site: site, globalAsks: globalAsks, globalSites: alwaysAllowedSites, client: client
-        ) else { return false }
+        guard let (label, _) = found else { return false }
+        // janis: A recognized consequential action always asks in Work and Disposable.
+        guard let spaceId = context?.browserState.owningSpaceId(forTab: engine.id),
+              let space = context?.spaceManager?.space(with: spaceId) else {
+            throw AgentToolError("Tab is unavailable", code: "not_found")
+        }
+        guard janisProfile(of: space) != .personal else {
+            throw AgentToolError("Consequential actions are unavailable in the personal profile")
+        }
+        let document = try await janisDocument(engine, frame: approvedFrame)
+        let approval = JanisAgentPolicy.ActionApproval(document: document, frame: approvedFrame, spaceId: space.id)
         let action = ["kind": kind, "label": label, "site": site, "tab": engine.currentTitle ?? ""]
-        switch await askAboutAction(action, engine: engine, session: session) {
+        let answer = await askAboutAction(action, engine: engine, session: session)
+        AgentCallSent.current?.consent = answer
+        try Task.checkCancellation()
+        switch answer {
         case .allowed:
+            try await janisValidate(approval, engine: engine, session: session)
+            AgentCallSent.current?.approval = approval
             return true
         case .denied:
             let what = ["enter": "pressing Enter to submit", "fetch": "sending"][kind] ?? "clicking"
@@ -563,7 +588,8 @@ final class AgentControl {
 
     /// Asks about an action on `engine`'s page in the window holding it, where its agent's conversation row turns amber
     /// until the answer. Answered before the tool's own deadline, so the agent learns the user is needed.
-    private func askAboutAction(_ action: [String: String], engine: WKWebViewTab, session: AgentSession) async -> ConsentAnswer {
+    // janis: Document-scoped approval uses the existing consent drawer.
+    func askAboutAction(_ action: [String: String], engine: WKWebViewTab, session: AgentSession) async -> ConsentAnswer {
         session.waitingForUser = true
         let conversation = session.conversationTabId
         if let conversation { askingConversations[conversation, default: 0] += 1; context?.conversations.questionChanged(tabId: conversation) }
@@ -582,14 +608,20 @@ final class AgentControl {
     /// otherwise hand any file it can name to any site. Returns the file, its symbolic links resolved.
     func approveUpload(_ url: URL, engine: WKWebViewTab, session: AgentSession) async throws -> URL {
         let file = url.resolvingSymlinksInPath()
-        let site = engine.currentURL?.host() ?? ""
+        guard let spaceId = context?.browserState.owningSpaceId(forTab: engine.id) else { throw JanisAgentPolicy.changed }
+        let document = try await janisDocument(engine)
+        let site = document.url?.host() ?? ""
         let path = (file.path as NSString).abbreviatingWithTildeInPath
         let action = ["kind": "upload", "label": path, "site": site, "tab": engine.currentTitle ?? ""]
-        switch await askAboutAction(action, engine: engine, session: session) {
+        let answer = await askAboutAction(action, engine: engine, session: session)
+        AgentCallSent.current?.consent = answer // janis: Include file grants in the per-call log.
+        switch answer {
         case .allowed:
-            break
+            let approval = JanisAgentPolicy.ActionApproval(document: document, frame: nil, spaceId: spaceId)
+            try await janisValidate(approval, engine: engine, session: session)
+            AgentCallSent.current?.approval = approval
         case .denied:
-            throw AgentToolError("The user declined uploading \(path) to \(site): do not try again, report that it was declined and ask what to do instead", code: "needs_user", consent: .denied)
+            throw AgentToolError("The user declined uploading \(path) to \(site)", code: "needs_user", consent: .denied)
         case .expired:
             throw Self.expiredConsentError(timeout: Self.actionConsentTimeout)
         case .unavailable:
@@ -642,7 +674,7 @@ final class AgentControl {
     /// lilo-mcp replays the handshake when it reconnects, and an agent may launch a new lilo-mcp: a new connection
     /// from the same agent process carries on the conversation its dropped one held, with its tabs.
     func resumeDroppedSession(into session: AgentSession) {
-        guard let dropped = sessions.first(where: { $0 !== session && $0.connection.isClosed && $0.isAuthorized && Self.sameClient($0, session) })
+        guard let dropped = sessions.first(where: { $0 !== session && $0.connection.isClosed && !$0.janisStopped && $0.isAuthorized && Self.sameClient($0, session) })
         else { return }
         handOver(dropped, to: session)
     }
@@ -659,7 +691,6 @@ final class AgentControl {
 
     private func handOver(_ dropped: AgentSession, to session: AgentSession) {
         session.folders = dropped.folders
-        session.isolatedSpaceId = dropped.isolatedSpaceId
         session.title = dropped.title
         session.projectName = dropped.projectName
         session.actedOn = dropped.actedOn
@@ -687,6 +718,11 @@ final class AgentControl {
             // A cancelled request gets no reply, and stops what it was doing for a client that is gone.
             for request in session.requests.values { request.cancel() }
             session.authorization?.cancel()
+            // janis: Disposable Spaces are connection-owned and never transferred.
+            if session.isolatedSpaceId != nil {
+                self.dropIsolatedSpace(of: session)
+                if session.profileId == nil { session.folders.removeAll() }
+            }
             let keeps = session.isAuthorized && (!session.folders.isEmpty || session.isolatedSpaceId != nil)
             if keeps, self.handToHeir(session) { return }
             // Lilo may drop a connection the bridge then makes again: its tabs, and what the agent set on them, wait.
@@ -747,6 +783,9 @@ final class AgentSession {
     /// The client's requests still running, by JSON-RPC id: `notifications/cancelled` or the connection
     /// closing cancels them.
     var requests: [AnyHashable: Task<Void, Never>] = [:]
+    // janis: Each active call supplies a stop reply independent of WebKit completing.
+    var janisStops: [UUID: () -> Void] = [:]
+    var janisStopped = false
     /// When this agent last acted on each tab, for the activity dot.
     var actedOn: [UUID: Date] = [:]
     var callStartedAt = Date.distantPast
