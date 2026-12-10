@@ -219,7 +219,7 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotNil(try store.saveCheckpoint([], now: now.addingTimeInterval(600), automatic: true))
     }
 
-    func testRulesF1InvalidLineKeepsLastValidRulesAndAppliesNothing() async throws {
+    func testRulesF1InvalidLineKeepsLastValidRulesActive() async throws {
         let file = try rulesFile("""
         - url: "*.ryla.ai"
           space: "Destination"
@@ -227,7 +227,7 @@ final class JanisStructureTests: AgentToolTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")
-        _ = try XCTUnwrap(context.spaceManager).createSpace(name: "Destination", profileId: space.profileId)
+        let destination = try XCTUnwrap(context.spaceManager).createSpace(name: "Destination", profileId: space.profileId)
         let input = ["url": "https://app.ryla.ai"]
         let valid = await client.callTool("rules_explain", input)
         XCTAssertTrue(valid.text.contains("Destination"))
@@ -237,12 +237,15 @@ final class JanisStructureTests: AgentToolTestCase {
         """.write(to: file, atomically: true, encoding: .utf8)
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://app.ryla.ai"), activate: false))
         let explain = await client.callTool("rules_explain", input)
-        XCTAssertTrue(explain.text.contains("warning"))
+        XCTAssertTrue(explain.text.contains(unsafe String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64(2))))
         XCTAssertTrue(explain.text.contains("Destination"))
         XCTAssertEqual(control.janisRules.invalidLine, 2)
-        let apply = await client.callTool("rules_apply", ["tabId": control.number(for: tab.id)])
-        XCTAssertEqual(apply.meta["lilo/errorCode"] as? String, "unsupported")
-        XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while context.browserState.owningSpaceId(forTab: tab.id) != destination.id, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), destination.id)
     }
 
     func testRulesF2FirstMatchWinsAndLaterMatchIsExplainable() async throws {

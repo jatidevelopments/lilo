@@ -762,7 +762,6 @@ extension AgentControl {
             janisRulesWarning = warning
             let now = Date()
             janisPendingRuleTabs = janisPendingRuleTabs.filter { $0.value >= now }
-            guard warning == nil else { return }
             for tabId in Array(janisPendingRuleTabs.keys) {
                 do {
                     if try await janisApplyRules(tabId: tabId, session: nil, rules: janisRules) != nil {
@@ -777,14 +776,13 @@ extension AgentControl {
 
     func janisApplyRuleTool(_ input: [String: Any], session: AgentSession) async throws -> [String: String] {
         guard let (_, tab, _) = janisTarget(input["tabId"], session: session) else { throw janisMissingTabs(session) }
-        if let warning = janisReadRules() {
-            throw AgentToolError(warning, code: "unsupported", nextStep: "Fix rules.yaml.".localized)
-        }
-        return try await janisApplyRules(tabId: tab.id, session: session, rules: janisRules) ?? ["matched": "false"]
+        let warning = janisReadRules()
+        var result = try await janisApplyRules(tabId: tab.id, session: session, rules: janisRules) ?? ["matched": "false"]
+        result["warning"] = warning
+        return result
     }
 
     func janisApplyRules(tabId: UUID, session: AgentSession?, rules: JanisRules) async throws -> [String: String]? {
-        guard rules.invalidLine == nil else { return nil }
         guard let context, let window = context.windows.activeWindow,
               let manager = context.spaceManager,
               let (sourceId, durable) = context.browserState.durableTab(for: tabId),
