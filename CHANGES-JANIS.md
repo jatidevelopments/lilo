@@ -149,6 +149,7 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 
 ## Phase 2 · Ordnen-Werkzeuge (R-A2)
 
+- Die BrowserOS-Zeile in der englischen und französischen Importreferenz ergänzt die Scanner-Änderung aus `64aba03c`.
 - F2 hält zwei Verbindungen nach ihrer Planung am Sidebar-Drag an. Nach der Freigabe bestätigt genau eine ihren Batch und die andere erhält die Aufforderung, die Tab-Liste zu laden.
 - `batch_undo` prüft die Verbindung, stellt den vorherigen Baum wieder her und entfernt Archiveinträge aus dem ursprünglichen Batch. Änderungen am Baum eines betroffenen Space führen zu einem Konflikt.
 - `structure_batch` plant `steps` in Reihenfolge und veröffentlicht gemeinsam gespeicherte Änderungen unter einer Batch-ID. Einzelwerkzeuge verwenden denselben Planer.
