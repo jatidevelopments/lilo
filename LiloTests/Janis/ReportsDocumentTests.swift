@@ -95,7 +95,7 @@ final class ReportsDocumentTests: XCTestCase {
             try Data().write(to: css)
             try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("outside"), withDestinationURL: index.url)
             let resources = ReportsResources(page: page)
-            func resolve(_ path: String) throws -> URL? {
+            @MainActor func resolve(_ path: String) throws -> URL? {
                 resources.resolve(try XCTUnwrap(URL(string: "report-resource://local/" + path)))
             }
             XCTAssertEqual(try resolve("style.css")?.resolvingSymlinksInPath(), css.resolvingSymlinksInPath())
@@ -107,6 +107,26 @@ final class ReportsDocumentTests: XCTestCase {
             XCTAssertNil(try resolve("outside"))
             XCTAssertEqual(resources.missing.count, 3)
             XCTAssertFalse(WKEngineFactory.reportConfiguration(handler: resources).websiteDataStore.isPersistent)
+        }
+    }
+
+    @MainActor
+    func testExistingUnreadableResourceIsCountedOnce() throws {
+        try ReportsFixture.withIndex { index, _ in
+            let root = index.url.deletingLastPathComponent()
+            let page = root.appendingPathComponent("index.html")
+            let image = root.appendingPathComponent("image.png")
+            try Data(#"<img src="image.png">"#.utf8).write(to: page)
+            try Data().write(to: image)
+            let resources = ReportsResources(page: page) { file in
+                if file.lastPathComponent == "image.png" { throw CocoaError(.fileReadNoPermission) }
+                return try Data(contentsOf: file)
+            }
+            let url = try XCTUnwrap(URL(string: "report-resource://local/image.png"))
+            XCTAssertNotNil(resources.resolve(url))
+            XCTAssertNil(resources.read(url))
+            XCTAssertNil(resources.read(url))
+            XCTAssertEqual(resources.missing.count, 1)
         }
     }
 

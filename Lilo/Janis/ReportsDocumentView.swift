@@ -21,12 +21,14 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
 
     private let page: URL
     private let pageData: Data?
+    private let readFile: (URL) throws -> Data
     private var allowed: [String: URL] = [:]
 
-    init(page: URL, hash: String = "") {
+    init(page: URL, hash: String = "", readFile: @escaping (URL) throws -> Data = { try Data(contentsOf: $0) }) {
+        self.readFile = readFile
         root = page.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         self.page = page.resolvingSymlinksInPath().standardizedFileURL
-        let data = try? Data(contentsOf: page)
+        let data = try? readFile(page)
         pageData = data.flatMap { ReportsIndex.matchesVersion($0, hash: hash) ? $0 : nil }
         super.init()
         collect(root.appendingPathComponent(page.lastPathComponent), depth: 0)
@@ -84,7 +86,7 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
 
     func read(_ url: URL) -> (URL, Data)? {
         guard let file = resolve(url) else { return nil }
-        guard let data = file == page ? pageData : (try? Data(contentsOf: file)) else {
+        guard let data = file == page ? pageData : (try? readFile(file)) else {
             recordMissing(file.path)
             return nil
         }
@@ -126,7 +128,6 @@ final class ReportsDocumentView: NSView {
     private let missing = NSTextField(labelWithString: "")
     private let comment = NSTextField()
     private lazy var shareButton = NSButton(title: "Copy share link".localized, target: self, action: #selector(copyShare))
-    private var share: String?
     private var pending: (String, Int64)?
 
     init(document: ReportsDocument, index: ReportsIndex) {
@@ -192,9 +193,8 @@ final class ReportsDocumentView: NSView {
         }
         status.stringValue = "\(label) · \(date)"
         feedback.stringValue = document.snapshot ? (unsafe String(format: "Original missing, showing version from %@.".localized, date)) : ""
-        share = document.share
-        shareButton.isEnabled = share != nil
-        shareButton.toolTip = share
+        shareButton.isEnabled = document.share != nil
+        shareButton.toolTip = document.share
     }
 
     private func perform(_ action: () throws -> Void) {
