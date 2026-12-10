@@ -37,8 +37,7 @@ extension AgentControl {
         } else {
             steps = [["name": name, "input": arguments]]
         }
-        guard let context, let coordinator = context.sessionPersistenceCoordinator,
-              let commander = context.windows.activeWindow else {
+        guard let context, let commander = context.windows.activeWindow else {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
         }
         let plan = StructurePlan()
@@ -61,22 +60,31 @@ extension AgentControl {
                 throw AgentToolError("Invalid structure step.".localized, code: "unsupported")
             }
         }
+        return try await janisCommit(plan, session: session, includeAll: name == "structure_batch") {
+            wholeBrowser == self.janisWholeBrowser(session) && authorizedFolders == Set(session.folders.values)
+        }
+    }
+
+    private func janisCommit(_ plan: StructurePlan, session: AgentSession?, includeAll: Bool = false,
+                             authorized: () -> Bool) async throws -> [String: String] {
+        guard let context, let coordinator = context.sessionPersistenceCoordinator else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
         let states = plan.staged.persistableSpaceTabStates().filter {
-            name == "structure_batch" || plan.touched.contains($0.spaceId)
+            includeAll || plan.touched.contains($0.spaceId)
         }
         guard !states.isEmpty, let profileId = plan.profileId else { return plan.result }
         let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
         let batchId = UUID()
         do {
             try await coordinator.persistStructureBatch(
-                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
+                id: batchId, owner: session?.id.uuidString ?? "janis-local", expected: expected, inProfile: profileId,
                 previous: plan.previous,
                 prepare: {
-                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                    if let session, self.janisStopped || session.janisStopped || session.connection.isClosed {
                         throw AgentToolError("Agent actions are stopped", code: "needs_user")
                     }
-                    guard wholeBrowser == self.janisWholeBrowser(session), authorizedFolders == Set(session.folders.values),
-                          plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
+                    guard authorized(), plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
                     return states
                 },
                 archives: { plan.archives },
@@ -498,5 +506,178 @@ extension AgentControl {
                 }
             }
         }
+    }
+}
+
+extension AgentControl {
+    private func janisCheckpointSpaces(session: AgentSession?) -> [Space] {
+        guard let context else { return [] }
+        let spaces = session.map { janisVisibleSpaces($0).map(\.0) } ?? context.spaceManager?.spaces ?? []
+        return spaces.filter { !$0.isPrivate && janisProfile(of: $0) != .disposable }
+    }
+
+    private func janisCheckpointStore(_ profileId: UUID) throws -> SpaceTabStateStore {
+        guard let manager = context?.dbManager else { throw Self.janisStructureConflict }
+        return try SpaceTabStateStore(dbPool: manager.pool(for: profileId))
+    }
+
+    private func janisCheckpointProfile(_ arguments: [String: Any], session: AgentSession) throws -> UUID {
+        guard janisWholeBrowser(session), let raw = arguments["profileId"] as? String,
+              let id = UUID(uuidString: raw), janisCheckpointSpaces(session: session).contains(where: { $0.profileId == id }) else {
+            throw AgentToolError("Destination Space is unavailable".localized, code: "not_found",
+                                 nextStep: "Load the current tab list.".localized)
+        }
+        return id
+    }
+
+    func janisCheckpoints(_ profileId: UUID) throws -> [[String: String]] {
+        try janisCheckpointStore(profileId).checkpoints()
+    }
+
+    func janisCheckpointTool(_ name: String, _ arguments: [String: Any], session: AgentSession) async throws -> Any {
+        let profileId = try janisCheckpointProfile(arguments, session: session)
+        switch name {
+        case "checkpoint_list": return try janisCheckpoints(profileId)
+        case "checkpoint_create":
+            let spaces = janisCheckpointSpaces(session: session).filter { $0.profileId == profileId }
+            let id = try janisSaveCheckpoint(spaces, profileId: profileId, automatic: false)
+            return ["checkpointId": id?.uuidString ?? ""]
+        default:
+            guard let raw = arguments["checkpointId"] as? String, let id = UUID(uuidString: raw) else {
+                throw Self.janisMissingCheckpoint
+            }
+            return try await janisRestoreCheckpoint(id, profileId: profileId, session: session)
+        }
+    }
+
+    private static var janisMissingCheckpoint: AgentToolError {
+        AgentToolError("Checkpoint is unavailable".localized, code: "not_found", nextStep: "List checkpoints.".localized)
+    }
+
+    func janisAutomaticCheckpoints() throws {
+        for (profileId, spaces) in Dictionary(grouping: janisCheckpointSpaces(session: nil), by: \.profileId) {
+            _ = try janisSaveCheckpoint(spaces, profileId: profileId, automatic: true)
+        }
+    }
+
+    private func janisSaveCheckpoint(_ spaces: [Space], profileId: UUID, automatic: Bool) throws -> UUID? {
+        guard let context, let coordinator = context.sessionPersistenceCoordinator else { throw Self.janisStructureConflict }
+        let store = try janisCheckpointStore(profileId)
+        return try coordinator.withStructureReservation(spaces: Set(spaces.map(\.id))) {
+            let snapshots = try spaces.compactMap { space -> SpaceTabStateStore.CheckpointSpace? in
+                guard !context.unreadableSpaceIds.contains(space.id) else { return nil }
+                let state = try context.browserState.spaceTabState(forSpace: space.id) ?? store.load(spaceId: space.id)
+                return state.map { .init(id: space.id, state: $0) }
+            }
+            return try store.saveCheckpoint(snapshots, now: Date(), automatic: automatic)
+        }
+    }
+
+    func janisRestoreCheckpoint(_ id: UUID, profileId: UUID, session: AgentSession? = nil) async throws -> [String: String] {
+        guard let context, let window = context.windows.activeWindow else { throw Self.janisStructureConflict }
+        let spaces = janisCheckpointSpaces(session: session).filter { $0.profileId == profileId }
+        let store = try janisCheckpointStore(profileId)
+        guard let saved = try store.checkpoint(id) else { throw Self.janisMissingCheckpoint }
+        let byId = Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0) })
+        let plan = StructurePlan()
+        var restored: [(spaceId: UUID, state: SpaceTabState)] = []
+        for entry in saved {
+            guard let space = byId[entry.id] else { throw Self.janisStructureConflict }
+            if context.browserState.space(id: space.id) == nil {
+                context.browserState.storeSpace(id: space.id, snapshot: window.restoredSpaceSnapshot(for: space))
+            }
+            try plan.include(space, from: context.browserState)
+            guard let current = plan.previous[space.id] else { throw Self.janisStructureConflict }
+            let live = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
+            let state = Self.janisReconcileCheckpoint(entry.state, with: current)
+            let kept = SpaceTab(spaceId: space.id, state: state).index.tabIds
+            for tabId in kept {
+                if let owner = context.browserState.owningSpaceId(forTab: tabId), owner != space.id {
+                    throw Self.janisStructureConflict
+                }
+            }
+            let removed = live.filter { !$0.isClosed && !kept.contains($0.id) }
+            let locked = current.tree.janisLockedTabIds
+            for tab in removed {
+                guard let url = tab.url, tab.kind == .web, !locked.contains(tab.id),
+                      !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id)) else {
+                    throw Self.janisStructureConflict
+                }
+                plan.archives.append(.init(spaceId: space.id, url: url, title: tab.title))
+            }
+            plan.checks.append {
+                removed.allSatisfy { !context.isBusy($0, engine: context.browserState.liveEngine(forTab: $0.id)) }
+            }
+            plan.staged.storeSpace(id: space.id, snapshot: .init(spaceTab: SpaceTab(spaceId: space.id, state: state), engines: [:]))
+            restored.append((space.id, state))
+        }
+        plan.publications.append {
+            let changes = context.browserState.restoreJanisStructures(restored)
+            guard let first = changes.first else { return }
+            let change = BrowserChangeSet(spaceId: first.spaceId, stateChanges: changes)
+            window.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
+            window.emitBrowserChangeToAllWindows(change)
+            self.refreshControlledTabs()
+        }
+        let ids = Set(saved.map(\.id))
+        return try await janisCommit(plan, session: session, includeAll: true) {
+            ids.isSubset(of: Set(self.janisCheckpointSpaces(session: session).filter { $0.profileId == profileId }.map(\.id)))
+        }
+    }
+
+    static func janisReconcileCheckpoint(_ saved: SpaceTabState, with current: SpaceTabState) -> SpaceTabState {
+        var available = current.tree.janisTabs.filter { !$0.isClosed && $0.kind == .web }
+        var result = saved
+        var replacements: [UUID: UUID] = [:]
+        let savedIds = Set(saved.tree.janisTabs.map(\.id))
+        func reconcile(_ nodes: [StoredSidebarNode]) -> [StoredSidebarNode] {
+            nodes.map { node in
+                switch node {
+                case var .folder(folder):
+                    folder.children = reconcile(folder.children)
+                    return .folder(folder)
+                case var .tab(tab):
+                    guard !tab.isClosed, let url = tab.url, tab.kind == .web,
+                          let index = available.firstIndex(where: { $0.id == tab.id })
+                            ?? available.firstIndex(where: { $0.url == url && !savedIds.contains($0.id) }) else { return node }
+                    let live = available.remove(at: index)
+                    replacements[tab.id] = live.id
+                    tab.id = live.id
+                    tab.url = live.url
+                    tab.title = live.title
+                    return .tab(tab)
+                }
+            }
+        }
+        result.tree.pinned = reconcile(saved.tree.pinned)
+        result.tree.unpinned = reconcile(saved.tree.unpinned)
+        result.tree.bookmarked = reconcile(saved.tree.bookmarked)
+        result.activeTabId = result.activeTabId.map { replacements[$0] ?? $0 }
+        result.activationHistory = result.activationHistory.map { replacements[$0] ?? $0 }
+        return SpaceTabStateRepair.repaired(result)
+    }
+}
+
+private extension StoredSidebarTree {
+    var janisTabs: [StoredTab] {
+        func tabs(_ node: StoredSidebarNode) -> [StoredTab] {
+            switch node {
+            case let .tab(tab): [tab]
+            case let .folder(folder): folder.children.flatMap(tabs)
+            }
+        }
+        return (pinned + unpinned + bookmarked).flatMap(tabs)
+    }
+
+    var janisLockedTabIds: Set<UUID> {
+        func protected(_ nodes: [StoredSidebarNode], locked: Bool) -> [UUID] {
+            nodes.flatMap { node in
+                switch node {
+                case let .tab(tab): locked ? [tab.id] : []
+                case let .folder(folder): protected(folder.children, locked: locked || folder.lock != nil)
+                }
+            }
+        }
+        return Set(protected(pinned + unpinned + bookmarked, locked: false))
     }
 }

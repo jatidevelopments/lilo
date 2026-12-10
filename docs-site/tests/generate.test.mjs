@@ -68,7 +68,10 @@ test("every setting is listed once, in both locales", async () => {
 test("every tool is read with its parameters", () => {
   const declared = SOURCES.tools.reduce((count, file) => count + read(file).match(/^\s*(?:AgentTools\.)?tool\("/gmu).length, 0);
   assert.equal(Object.keys(byName).length, declared);
-  assert.equal(declared, 45);
+  assert.equal(declared, 48);
+  assert.deepEqual(byName.checkpoint_create.required, ["profileId"]);
+  assert.deepEqual(byName.checkpoint_list.required, ["profileId"]);
+  assert.deepEqual(byName.checkpoint_restore.required, ["profileId", "checkpointId"]);
   assert.deepEqual(byName.batch_undo.required, ["batchId"]);
   assert.deepEqual(byName.structure_batch.properties.steps.items.required, ["name", "input"]);
   assert.deepEqual(byName.tabs_archive.required, ["tabIds"]);
@@ -159,10 +162,10 @@ test("a tool list the reader would only partly read fails", () => {
   const sources = Object.fromEntries(SOURCES.tools.map((name) => [name, read(name)]));
   assert.doesNotThrow(() => checkToolCount(tools, sources));
   const more = { ...sources, "Lilo/Agent/AgentMoreTools.swift": 'enum AgentMoreTools {\n    static let definitions: [ToolDefinition] = [\n        AgentTools.tool("new_tool", "x", [:]),\n    ]\n}\n' };
-  assert.throws(() => checkToolCount(tools, more), /Lilo\/Agent: 46 tool\(…\) definitions are in the code but the generator read 45 .+SOURCES\.tools/u);
+  assert.throws(() => checkToolCount(tools, more), /Lilo\/Agent: 49 tool\(…\) definitions are in the code but the generator read 48 .+SOURCES\.tools/u);
   // Mid-line and one-line lists count too; a tool named in a description's text does not.
   const inline = { ...sources, "Lilo/Agent/AgentMoreTools.swift": 'let more = [Self.tool("a", "Calls tool(\\"b\\", x).", [:]), tool("c", """\n    Calls tool("d").\n    """, [:])]\n' };
-  assert.throws(() => checkToolCount(tools, inline), /Lilo\/Agent: 47 tool\(…\) definitions are in the code but the generator read 45/u);
+  assert.throws(() => checkToolCount(tools, inline), /Lilo\/Agent: 50 tool\(…\) definitions are in the code but the generator read 48/u);
   const twice = source.replace("static let definitions: [[String: Any]] = [", 'static let definitions: [[String: Any]] = [\n        AgentTools.tool("navigate", "dup", [:]),');
   assert.throws(() => mcpPartial([tools[0], tools[1], parseTools(twice, file)], summaries), /two tools are named "navigate"/u);
 });

@@ -258,3 +258,41 @@ enum SpaceTabStateStoreError: Error, Equatable {
     case writtenByNewerVersion(Int)
     case undecodable(String)
 }
+
+extension SpaceTabStateStore {
+    struct CheckpointSpace: Codable, Sendable {
+        let id: UUID
+        let state: SpaceTabState
+    }
+
+    func saveCheckpoint(_ spaces: [CheckpointSpace], now: Date, automatic: Bool) throws -> UUID? {
+        let time = now.timeIntervalSince1970
+        let payload = try JSONEncoder().encode(spaces)
+        return try dbPool.write { db in
+            try db.execute(sql: "DELETE FROM janisCheckpoints WHERE createdAt < ?", arguments: [time - 172_800])
+            if automatic, try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM janisCheckpoints WHERE createdAt >= ?)",
+                                           arguments: [time - 600]) == true { return nil }
+            let id = UUID()
+            try db.execute(sql: "INSERT INTO janisCheckpoints VALUES (?, ?, ?)", arguments: [id.uuidString, time, payload])
+            return id
+        }
+    }
+
+    func checkpoints(now: Date = Date()) throws -> [[String: String]] {
+        try dbPool.read { db in
+            try Row.fetchAll(db, sql: "SELECT id, createdAt FROM janisCheckpoints WHERE createdAt >= ? ORDER BY createdAt DESC",
+                             arguments: [now.timeIntervalSince1970 - 172_800]).map { row in
+                let time: Double = row["createdAt"]
+                return ["checkpointId": row["id"], "date": Date(timeIntervalSince1970: time).ISO8601Format()]
+            }
+        }
+    }
+
+    func checkpoint(_ id: UUID, now: Date = Date()) throws -> [CheckpointSpace]? {
+        try dbPool.read { db in
+            let data = try Data.fetchOne(db, sql: "SELECT state FROM janisCheckpoints WHERE id = ? AND createdAt >= ?",
+                                        arguments: [id.uuidString, now.timeIntervalSince1970 - 172_800])
+            return try data.map { try JSONDecoder().decode([CheckpointSpace].self, from: $0) }
+        }
+    }
+}

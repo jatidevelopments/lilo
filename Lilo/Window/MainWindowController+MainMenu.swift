@@ -215,3 +215,42 @@ extension MainWindowController {
         menu.addItem("Show Downloads Folder".localized) { manager.showDownloadsFolder() }
     }
 }
+
+extension MainWindowController {
+    @objc func restoreJanisCheckpoint(_ sender: Any?) {
+        guard let id = tabManager.currentSpaceId, let space = context.spaceManager?.space(with: id),
+              !space.isPrivate, context.agentControl.janisProfile(of: space) != .disposable,
+              let window else { return }
+        let profileId = space.profileId
+        do {
+            let entries = try context.agentControl.janisCheckpoints(profileId)
+            guard !entries.isEmpty else { throw AgentToolError("Checkpoint is unavailable".localized) }
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 28))
+            for entry in entries {
+                guard let raw = entry["date"], let date = try? Date.ISO8601FormatStyle().parse(raw) else { continue }
+                picker.addItem(withTitle: date.formatted(date: .abbreviated, time: .shortened))
+                picker.lastItem?.representedObject = entry["checkpointId"]
+            }
+            let alert = NSAlert()
+            alert.messageText = "Restore Checkpoint…".localized
+            alert.accessoryView = picker
+            alert.addButton(withTitle: "Restore".localized)
+            alert.addButton(withTitle: "Cancel".localized)
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self,
+                      let raw = picker.selectedItem?.representedObject as? String, let checkpoint = UUID(uuidString: raw) else { return }
+                Task { @MainActor in
+                    do { _ = try await self.context.agentControl.janisRestoreCheckpoint(checkpoint, profileId: profileId) }
+                    catch { self.showJanisCheckpointError(error, in: window) }
+                }
+            }
+        } catch {
+            showJanisCheckpointError(error, in: window)
+        }
+    }
+
+    private func showJanisCheckpointError(_ error: Error, in window: NSWindow) {
+        let alert = NSAlert(error: error)
+        alert.beginSheetModal(for: window)
+    }
+}

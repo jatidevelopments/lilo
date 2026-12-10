@@ -1988,6 +1988,9 @@
 		"selectRow": "Zaznacz {title}"
 	},
 	"native": {
+    "Restore Checkpoint…": "Przywróć punkt zapisu…",
+    "Checkpoint is unavailable": "Punkt zapisu jest niedostępny",
+    "List checkpoints.": "Wyświetl punkty zapisu.",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

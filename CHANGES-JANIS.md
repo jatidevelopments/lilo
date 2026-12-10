@@ -160,3 +160,7 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `folder_create`, `folder_rename` und `folder_delete` verwenden die nativen Ordnerbefehle mit transaktionaler Speicherung. Löschen setzt einen leeren Ordner voraus.
 - `tabs_close` speichert eine Tab-Liste desselben Profils in einer Transaktion und verwendet den nativen Aufräumpfad für sichtbare Tabs.
 - `tabs_dedupe` verwendet dieselbe transaktionale Tab-Schließung, vergleicht URLs ohne Fragment und erhält geschützte Tabs.
+
+### R-S2 · Sicherungspunkte
+
+Dauerhafte Profile speichern ihren Strukturstand in SQLite, mit 48 Stunden Aufbewahrung und automatischer Sicherung im Zehnminutentakt. Im Menü „Verlauf“ lässt sich ein Sicherungspunkt anhand seines Zeitstempels auswählen. MCP bietet `checkpoint_create`, `checkpoint_list` und `checkpoint_restore`. Die Wiederherstellung verwendet den Struktur-Batch einschließlich Archiv und Undo. Bei inzwischen in andere Spaces verschobenen Tab-IDs oder geschützten Tabs, die archiviert werden müssten, meldet sie einen Konflikt.

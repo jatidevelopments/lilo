@@ -363,6 +363,13 @@ enum Migrations {
                 """)
         }
 
+        migrator.registerMigration("janis-checkpoints") { db in
+            try db.execute(sql: """
+                CREATE TABLE janisCheckpoints (id TEXT PRIMARY KEY NOT NULL, createdAt DOUBLE NOT NULL, state BLOB NOT NULL);
+                CREATE INDEX janisCheckpoints_date ON janisCheckpoints(createdAt);
+                """)
+        }
+
         try migrator.migrate(db)
     }
 }

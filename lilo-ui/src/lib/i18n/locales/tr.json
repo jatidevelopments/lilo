@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} öğesini seç"
 	},
 	"native": {
+    "Restore Checkpoint…": "Kayıt noktasını geri yükle…",
+    "Checkpoint is unavailable": "Kayıt noktası kullanılamıyor",
+    "List checkpoints.": "Kayıt noktalarını listeleyin.",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

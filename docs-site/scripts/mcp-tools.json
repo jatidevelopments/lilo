@@ -1,4 +1,7 @@
 {
+  "checkpoint_create": "Saves the structure of one persistent profile.",
+  "checkpoint_list": "Lists available checkpoints for a persistent profile.",
+  "checkpoint_restore": "Restores a checkpoint as a structure batch and archives newer tabs.",
   "batch_undo": "Restores the previous tab and folder structure for a batch owned by this connection.",
   "structure_batch": "Commits an ordered list of tab and folder operations as one batch within a profile.",
   "tabs_archive": "Archives tabs within one profile and removes them from the tab list.",

@@ -18,6 +18,13 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("checkpoint_create", "Save a structure checkpoint for a persistent profile.",
+             ["profileId": prop("string", "Persistent profile ID.")], required: ["profileId"]),
+        tool("checkpoint_list", "List structure checkpoints for a persistent profile.",
+             ["profileId": prop("string", "Persistent profile ID.")], required: ["profileId"]),
+        tool("checkpoint_restore", "Restore a structure checkpoint and archive newer tabs.",
+             ["profileId": prop("string", "Persistent profile ID."), "checkpointId": prop("string", "Checkpoint ID.")],
+             required: ["profileId", "checkpointId"]),
         tool("batch_undo", "Undo a structure batch from this connection.", [
             "batchId": prop("string", "The committed batch ID.")
         ], required: ["batchId"]),
@@ -273,6 +280,8 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "checkpoint_create", "checkpoint_list", "checkpoint_restore":
+            return [.text(json(try await control.janisCheckpointTool(name, arguments, session: session)))]
         case "batch_undo":
             return [.text(json(try await control.janisUndoBatch(arguments, session: session)))]
         case "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "tabs_archive", "tabs_close", "tabs_move",

@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
+    "Restore Checkpoint…": "저장 지점 복원…",
+    "Checkpoint is unavailable": "저장 지점을 사용할 수 없습니다",
+    "List checkpoints.": "저장 지점 목록을 확인하세요.",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

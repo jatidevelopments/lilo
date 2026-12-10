@@ -1988,6 +1988,9 @@
 		"selectRow": "Выбрать {title}"
 	},
 	"native": {
+    "Restore Checkpoint…": "Восстановить контрольную точку…",
+    "Checkpoint is unavailable": "Контрольная точка недоступна",
+    "List checkpoints.": "Покажите список контрольных точек.",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

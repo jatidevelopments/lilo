@@ -140,6 +140,7 @@ final class BrowserContext {
     /// One degraded-database alert per subject (profile id, "settings", "session" or "conversations") per launch.
     private var notifiedDegradedDatabaseSubjects: Set<String> = []
     /// Spaces whose tab state could not be read this launch: they start empty and are never saved over it.
+    private var janisCheckpointTimer: DispatchSourceTimer?
     var unreadableSpaceIds: Set<UUID> = []
     private var bootstrapTask: Task<Void, Error>?
 
@@ -179,6 +180,18 @@ final class BrowserContext {
         installDownloadGapEventObservers()
         installTabGroupEventObserver()
         installTabShareRouting()
+        if !ProcessInfo.isRunningUnderXCTest {
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.schedule(deadline: .now() + 30, repeating: 60)
+            timer.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    do { try self?.agentControl.janisAutomaticCheckpoints() }
+                    catch { Self.logger.warning("Checkpoint sweep: \(error.localizedDescription, privacy: .private)") }
+                }
+            }
+            janisCheckpointTimer = timer
+            timer.resume()
+        }
     }
 
     /// The bridge is shared by every window: each call goes to the window holding the page, never

@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
+    "Restore Checkpoint…": "保存時点を復元…",
+    "Checkpoint is unavailable": "保存時点を利用できません",
+    "List checkpoints.": "保存時点を一覧表示してください。",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

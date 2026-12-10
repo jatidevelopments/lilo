@@ -1988,6 +1988,9 @@
 		"selectRow": "Selecionar {title}"
 	},
 	"native": {
+    "Restore Checkpoint…": "Restaurar ponto de salvamento…",
+    "Checkpoint is unavailable": "Ponto de salvamento indisponível",
+    "List checkpoints.": "Liste os pontos de salvamento.",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",

@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} auswählen"
 	},
 	"native": {
+    "Restore Checkpoint…": "Stand wiederherstellen…",
+    "Checkpoint is unavailable": "Sicherungspunkt nicht verfügbar",
+    "List checkpoints.": "Sicherungspunkte auflisten.",
 		"Choose tabs from one persistent profile.": "Wähle Tabs aus demselben dauerhaften Profil.",
 		"Enter a folder name.": "Gib einen Ordnernamen ein.",
 		"Folder contains %lld tabs.": "Ordner enthält %lld Tabs.",

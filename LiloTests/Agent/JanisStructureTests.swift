@@ -174,6 +174,35 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(context.browserState.space(id: space.id)?.spaceTab.folder(id: folder.id)?.name, "After")
     }
 
+    func testCheckpointRestoresFolderReusesOpenURLAndArchivesNewerTab() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let scope = ["profileId": space.profileId.uuidString]
+        let folder = await client.callTool("folder_create", ["spaceId": space.id.uuidString, "name": "Checkpoint folder"])
+        let folderObject = try JSONSerialization.jsonObject(with: Data(folder.text.utf8)) as? [String: String]
+        let folderId = try XCTUnwrap(folderObject?["folderId"])
+        let url = try XCTUnwrap(URL(string: "about:blank#checkpoint"))
+        let old = try XCTUnwrap(window.createTabStateFirst(url: url, activate: false))
+        let saved = await client.callTool("checkpoint_create", scope)
+        XCTAssertFalse(saved.isError, saved.text)
+        let object = try JSONSerialization.jsonObject(with: Data(saved.text.utf8)) as? [String: String]
+        let id = try XCTUnwrap(object?["checkpointId"])
+        let list = await client.callTool("checkpoint_list", scope)
+        XCTAssertTrue(list.text.contains(id))
+        _ = await client.callTool("folder_delete", ["spaceId": space.id.uuidString, "folderId": folderId])
+        _ = await client.callTool("tabs_close", ["tabIds": [control.number(for: old.id)]])
+        let existing = try XCTUnwrap(window.createTabStateFirst(url: url, activate: false))
+        let newer = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#newer"), activate: false))
+        let restored = await client.callTool("checkpoint_restore", scope.merging(["checkpointId": id]) { _, new in new })
+        XCTAssertFalse(restored.isError, restored.text)
+        let projection = try XCTUnwrap(context.browserState.structuralProjection(forSpace: space.id))
+        XCTAssertEqual(projection.tabs.filter { $0.url == url && !$0.isClosed }.map(\.id), [existing.id])
+        XCTAssertTrue(projection.folders.contains { $0.id.uuidString == folderId })
+        XCTAssertTrue(context.tabArchive.entries.contains { $0.url == newer.url })
+        let undone = await client.callTool("batch_undo", ["batchId": try structureBatchID(restored.text)])
+        XCTAssertFalse(undone.isError, undone.text)
+    }
+
     private func structureBatchID(_ text: String) throws -> String {
         let result = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String]
         return try XCTUnwrap(result?["batchId"])

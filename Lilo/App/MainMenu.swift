@@ -136,6 +136,7 @@ extension AppDelegate {
         historyMenu.add("Reopen Last Closed Tab".localized, #selector(MainWindowController.restoreClosedTab(_:)), icon: .restoreClosedTab, shortcut: "tab.reopenClosed")
         // Dynamic lists live in their own submenus so key-equivalent lookup never builds them.
         dynamicMenus[.recentlyClosed] = submenu("Recently Closed".localized, in: historyMenu, icon: .recentlyClosed)
+        historyMenu.add("Restore Checkpoint…".localized, #selector(MainWindowController.restoreJanisCheckpoint(_:)))
         historyMenu.add("Archived Tabs…".localized, #selector(MainWindowController.showArchivedTabs(_:)), icon: .archivedTabs, shortcut: "history.archivedTabs")
         historyMenu.addItem(.separator())
         dynamicMenus[.recentlyVisited] = submenu("Recently Visited".localized, in: historyMenu, icon: .recentlyVisited)

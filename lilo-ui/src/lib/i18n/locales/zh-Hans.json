@@ -1988,6 +1988,9 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+    "Restore Checkpoint…": "恢复保存点…",
+    "Checkpoint is unavailable": "保存点不可用",
+    "List checkpoints.": "列出保存点。",
 		"Choose tabs from one persistent profile.": "Choose tabs from one persistent profile.",
 		"Enter a folder name.": "Enter a folder name.",
 		"Folder contains %lld tabs.": "Folder contains %lld tabs.",
