@@ -52,6 +52,7 @@ extension AppDelegate {
         fileMenu.addItem(.separator())
         fileMenu.add("Open Location…".localized, #selector(MainWindowController.openLocation(_:)), icon: .openLocation, shortcut: "location.open")
         fileMenu.add("Open File…".localized, #selector(openDocument(_:)), shortcut: "file.open")
+        fileMenu.add("Open Reports Document…".localized, #selector(MainWindowController.openReportsDocument(_:)))
         fileMenu.add("Open as Tab".localized, #selector(MainWindowController.openPageAsTab(_:)), icon: .openAsTab, shortcut: "page.openAsTab")
         fileMenu.addItem(.separator())
         fileMenu.add("Close Tab".localized, #selector(MainWindowController.closeCurrentTab(_:)), icon: .close, shortcut: "tab.close")

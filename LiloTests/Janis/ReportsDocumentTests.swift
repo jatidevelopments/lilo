@@ -1,0 +1,74 @@
+import Foundation
+import XCTest
+import WebKit
+@testable import Lilo
+
+final class ReportsDocumentTests: XCTestCase {
+    func testMissingOriginalUsesNewestAvailableSnapshot() throws {
+        try ReportsFixture.withIndex { index, path in
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "INSERT INTO versions VALUES(?, 'ab1234', 1, 'Report', 1), (?, 'ab9999', 2, 'Report', 1)",
+                                     [.text(path), .text(path)])
+            }
+            let folder = index.url.deletingLastPathComponent().appendingPathComponent("versions/ab")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent("ab1234.pdf")
+            try Data().write(to: file)
+            let document = try index.document(path: path)
+            XCTAssertTrue(document.snapshot)
+            XCTAssertEqual(document.file, file)
+            XCTAssertEqual(document.version.hash, "ab1234")
+            try FileManager.default.removeItem(at: file)
+            XCTAssertThrowsError(try index.document(path: path)) {
+                XCTAssertEqual($0 as? ReportsIndex.Failure, .notFound)
+            }
+        }
+    }
+
+    @MainActor
+    func testMissingHTMLResourcesAreCountedOnceAndStayWithinRoot() throws {
+        try ReportsFixture.withIndex { index, _ in
+            let root = index.url.deletingLastPathComponent().appendingPathComponent("report")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            let css = root.appendingPathComponent("style.css")
+            try Data().write(to: css)
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("outside"), withDestinationURL: index.url)
+            let resources = ReportsResources(root: root)
+            func resolve(_ path: String) throws -> URL? {
+                resources.resolve(try XCTUnwrap(URL(string: "report-resource://local/" + path)))
+            }
+            XCTAssertEqual(try resolve("style.css")?.resolvingSymlinksInPath(), css.resolvingSymlinksInPath())
+            XCTAssertNil(try resolve("missing.png"))
+            XCTAssertNil(try resolve("missing.png"))
+            XCTAssertEqual(resources.missing.count, 1)
+            XCTAssertNil(try resolve("outside"))
+            XCTAssertEqual(resources.missing.count, 2)
+            XCTAssertFalse(WKEngineFactory.reportConfiguration(handler: resources).websiteDataStore.isPersistent)
+        }
+    }
+
+    @MainActor
+    func testOpenMarkCommentAndRestoreFromStoredTab() throws {
+        try ReportsFixture.withIndex { index, path in
+            try Data().write(to: URL(fileURLWithPath: path))
+            let report = try index.document(path: path)
+            let tab = Tab(url: report.reference.url, title: report.version.title, kind: .document)
+            let persisted = try JSONEncoder().encode(StoredTab(tab))
+            let restored = try JSONDecoder().decode(StoredTab.self, from: persisted)
+            let restoredTab = Tab(restored, spaceId: UUID(), groupId: nil)
+            XCTAssertEqual(restoredTab.kind, .document)
+            XCTAssertEqual(ReportsDocument.Reference(url: restoredTab.url), report.reference)
+            try index.mark(.done, path: path)
+            try index.comment(path: path, body: "Reviewed", operation: -456)
+            let updated = try index.document(path: path, reference: report.reference)
+            XCTAssertEqual(updated.status, "done")
+            XCTAssertEqual(updated.comments, ["Reviewed"])
+            try index.access { db in
+                let state = try ReportsIndex.rows(db, "SELECT done FROM state WHERE path=? AND done>=1", [.text(path)]) { _ in true }
+                let rows = try ReportsIndex.rows(db, "SELECT body FROM comments WHERE path=?", [.text(path)]) { ReportsIndex.string($0, 0) }
+                XCTAssertEqual(state, [true])
+                XCTAssertEqual(rows, ["Reviewed"])
+            }
+        }
+    }
+}

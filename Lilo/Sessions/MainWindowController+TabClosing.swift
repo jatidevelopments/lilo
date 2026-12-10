@@ -273,7 +273,7 @@ extension MainWindowController {
                 ))
             case .changes:
                 return false
-            case .agent:
+            case .agent, .document:
                 content = .savedTab(StoredTab(tab))
             }
         }

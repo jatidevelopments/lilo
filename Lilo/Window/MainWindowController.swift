@@ -770,6 +770,8 @@ extension MainWindowController: TabManager.Delegate {
             switch tab.kind {
             case .terminal: showTerminalView(for: tab)
             case .agent: showAgentChatView(for: tab)
+            case .document:
+                if let view = manager.contentView(forTabId: tab.id) { showNativeContentView(view, forTabId: tab.id) }
             default: showChangesTabView(for: tab)
             }
             // Nothing a page left on screen may outlive it: tracker count, Handoff.

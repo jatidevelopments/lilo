@@ -11,7 +11,8 @@ HTML is served within its original directory. Existing Reports versions contain 
 Write only `state(path,opened,done)` and `comments(id,path,page,body,created)`.
 Status uses Unix seconds, preserving columns outside the requested action.
 A comment operation ID is a caller-generated negative signed 64-bit integer.
-Negative IDs coexist with existing positive SQLite-generated IDs. Retry with
+Lilo draws IDs from a negative range far below zero. SQLite may assign negative
+legacy IDs after an explicit negative insert into an otherwise empty table. Retry with
 the same ID and payload. The same ID and path, page and body is a successful
 replay. A different payload under that ID is a conflict. The existing Reports
 app and CLI can read these rows. Their legacy writes have no retry ID.

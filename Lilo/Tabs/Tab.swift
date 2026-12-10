@@ -7,7 +7,7 @@ struct Tab: Sendable, Equatable {
     enum Kind: String, Sendable {
         /// `changes` shows the diff of the repository at `cwd`; `agent` is a conversation with an ACP agent,
         /// the first tab of its own folder, whose other tabs are the pages the agent opened.
-        case web, terminal, changes, agent
+        case web, terminal, changes, agent, document
     }
 
     let id: UUID

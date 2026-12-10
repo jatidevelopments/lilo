@@ -24,6 +24,8 @@ enum JanisAgentPolicy {
         "reset_profile": .structure, "select_browser": .structure, "switch_browser": .structure
     ]
 
+    static func hasPageEngine(_ tab: Tab) -> Bool { tab.kind == .web }
+
     static let safeCommands: Set<String> = ["Page.getResourceTree", "DOM.getDocument"]
     static let workKey = "janisWorkProfileId"
 

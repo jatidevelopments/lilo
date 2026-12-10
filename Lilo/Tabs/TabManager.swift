@@ -152,6 +152,16 @@ final class TabManager {
         case .terminal: return terminalHost.ensureView(for: tab)
         case .changes: return changesHost.ensureView(for: tab)
         case .agent: return agentChatHost.ensureView(for: tab.id)
+        case .document:
+            let index = ReportsIndex()
+            if let reference = ReportsDocument.Reference(url: tab.url) {
+                do {
+                    return ReportsDocumentView(document: try index.document(path: reference.path, reference: reference), index: index)
+                } catch {
+                    return NSTextField(labelWithString: (error as? ReportsIndex.Failure ?? .conflict).rawValue)
+                }
+            }
+            return NSTextField(labelWithString: ReportsIndex.Failure.notFound.rawValue)
         case .web: return ensureLiveEngine(forTabId: id)?.view
         }
     }

@@ -194,3 +194,8 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 - Die Archivzustellung synchronisiert Datei und Verzeichnis vor dem Entfernen des SQLite-Journaleintrags. Schlägt die Zustellung fehl, bleibt der Batch bestätigt und meldet `archivePending`. Bei Undo liefert das Journal auch die durch das Space-Limit verdrängten Archiveinträge aus.
 - Downloads im persönlichen Profil bleiben an die genehmigte Origin gebunden. WebKit- und URLSession-Downloads teilen Zielpfadreservierungen über Profile hinweg. Agenten-Dateinamen müssen eine einzelne Pfadkomponente sein. Abbruchtest und Profilkonflikttest prüfen geschriebene Bytes beziehungsweise überlappende Downloads.
 - Die Tests zum Verwerfen und Deduplizieren verwenden einen Hintergrund-Tab beziehungsweise dauerhafte URLs ohne Navigation. Beim PDF zeigte das xcresult einen Timeout nach 120 Sekunden. Der Spindump enthält keine Samples, und der Druckcode ist gegenüber der Phase-1-Implementierung unverändert. Der PDF-Test aktiviert den Tab jetzt vor dem Druck explizit in einem Fenster. Der zentrale Lauf prüft, ob der Timeout damit entfällt.
+
+## Phase 3a
+
+- Reports status and comments use checked SQLite transactions on the existing index. Comment retries reuse a negative operation ID.
+- File → Open Reports Document opens an indexed PDF or HTML in a persistent document tab. The header shows status, version, comments and any existing share link.

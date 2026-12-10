@@ -15,7 +15,7 @@
   "folder_delete": "Deletes an empty folder. Move or archive its tabs first if it contains any.",
   "tabs_move": "Moves tabs to a Space or folder in the same profile and returns the committed batch ID.",
   "page_pdf": "Prints the target page to an A4 PDF in Downloads/lilo and returns the file path.",
-  "tabs_list": "Lists accessible Spaces and tabs across profiles in Whole Browser mode.",
+  "tabs_list": "Lists accessible Spaces and tabs, including Reports document tabs, across profiles in Whole Browser mode.",
   "tabs_context_mcp": "Lists the tabs of the agent's folder (its tab group), and can create the folder with an empty tab when it does not exist yet.",
   "tabs_create_mcp": "Opens a new empty tab in the agent’s folder. The default Space has a disposable store dedicated to the connection.",
   "tabs_close_mcp": "Closes one of the agent's tabs.",

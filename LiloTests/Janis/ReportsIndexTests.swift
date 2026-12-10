@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import Lilo
 
-final class ReportsIndexTests: XCTestCase {
-    func withIndex(_ body: (ReportsIndex, String) throws -> Void) throws {
+enum ReportsFixture {
+    static func withIndex(_ body: (ReportsIndex, String) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -29,9 +29,11 @@ final class ReportsIndexTests: XCTestCase {
         }
         try body(index, path)
     }
+}
 
+final class ReportsIndexTests: XCTestCase {
     func testLockedWriterAndIdempotentRetry() throws {
-        try withIndex { index, path in
+        try ReportsFixture.withIndex { index, path in
             try index.access(writing: true) { db in
                 try ReportsIndex.run(db, "INSERT INTO comments VALUES(1,?,1,'existing',1)", [.text(path)])
                 XCTAssertThrowsError(try index.comment(path: path, body: "new", operation: -7)) {

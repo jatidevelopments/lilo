@@ -271,6 +271,9 @@ extension AgentControl {
               owned || JanisAgentPolicy.foreignTab == tab.id else {
             throw AgentToolError("Tab is unavailable", code: "not_found")
         }
+        guard JanisAgentPolicy.hasPageEngine(tab) else {
+            throw AgentToolError("Tab has no web page", code: "unsupported")
+        }
         let host = context?.windows.windows(showing: space.id).first
         // A tab whose engine was let go (its folder moved to another profile) gets a new one, unshown.
         guard let engine = try host?.tabManager.ensureLiveEngine(forTabId: tab.id)
@@ -510,7 +513,7 @@ extension AgentControl {
             }
             let tabs = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
             return (space, tabs.filter { tab in
-                !tab.isClosed && tab.kind == .web &&
+                !tab.isClosed && (tab.kind == .web || tab.kind == .document) &&
                     ((!isolated && whole) || janisOwns(tab, space: space, ownSpace: ownSpace, session: session))
             })
         }

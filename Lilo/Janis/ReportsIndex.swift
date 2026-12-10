@@ -31,13 +31,13 @@ struct ReportsIndex: Sendable {
         try Self.check(code)
         guard let connection else { throw Failure.conflict }
         try Self.check(unsafe sqlite3_busy_timeout(connection, timeout))
-        if writing { try Self.run(connection, "BEGIN IMMEDIATE") }
+        try Self.run(connection, writing ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             let result = try body(connection)
-            if writing { try Self.run(connection, "COMMIT") }
+            try Self.run(connection, "COMMIT")
             return result
         } catch {
-            if writing { try? Self.run(connection, "ROLLBACK") }
+            try? Self.run(connection, "ROLLBACK")
             throw error
         }
     }
@@ -83,7 +83,7 @@ struct ReportsIndex: Sendable {
 
     static func string(_ row: OpaquePointer, _ column: Int32) -> String {
         guard let bytes = unsafe sqlite3_column_text(row, column) else { return "" }
-        return unsafe String(decoding: UnsafeBufferPointer(start: bytes, count: Int(sqlite3_column_bytes(row, column))), as: UTF8.self)
+        return unsafe (String(bytes: UnsafeBufferPointer(start: bytes, count: Int(sqlite3_column_bytes(row, column))), encoding: .utf8) ?? "")
     }
 
     private static func requireReport(_ db: OpaquePointer, path: String) throws {
