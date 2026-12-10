@@ -129,12 +129,18 @@ struct ReportsIndex: Sendable {
     enum Status: String { case opened, done }
 
     func comment(path: String, page: Int64 = 1, body: String, operation: Int64, approved: Entry? = nil) throws {
-        guard operation < 0, page > 0, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard operation < 0, page > 0, !body.contains("\0"), !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw Failure.conflict
         }
         try access(writing: true) { db in
-            let existing = try Self.rows(db, "SELECT path,page,body FROM comments WHERE id=?", [.integer(operation)]) { row in
-                Self.string(row, 0) == path && row.integer(1) == page && Self.string(row, 2) == body
+            // The NUL suffix is hidden by Reports.app's SQLite C-string reader.
+            // SQLite still stores every byte and allocates an independent comment row ID.
+            let marker = "\0lilo-operation:\(operation)"
+            let storedBody = body + marker
+            let existing = try Self.rows(db, """
+                SELECT path,page,body FROM comments WHERE substr(CAST(body AS BLOB), -?)=CAST(? AS BLOB)
+                """, [.integer(Int64(marker.utf8.count)), .text(marker)]) { row in
+                Self.string(row, 0) == path && row.integer(1) == page && Self.string(row, 2) == storedBody
             }
             if let matches = existing.first {
                 guard matches else { throw Failure.conflict }
@@ -142,8 +148,8 @@ struct ReportsIndex: Sendable {
             }
             try verifyApproved(approved, db: db)
             try Self.requireReport(db, path: path)
-            try Self.run(db, "INSERT INTO comments(id,path,page,body,created) VALUES(?,?,?,?,?)",
-                         [.integer(operation), .text(path), .integer(page), .text(body), .number(Date.now.timeIntervalSince1970)])
+            try Self.run(db, "INSERT INTO comments(path,page,body,created) VALUES(?,?,?,?)",
+                         [.text(path), .integer(page), .text(storedBody), .number(Date.now.timeIntervalSince1970)])
         }
     }
 }

@@ -130,7 +130,7 @@ extension ReportsIndex {
             let status = family.status(at: entry.date)
             let marks = family.paths.map { _ in "?" }.joined(separator: ",")
             let arguments = family.paths.map(Value.text)
-            let comments = try Self.rows(db, "SELECT body FROM comments WHERE path IN (\(marks)) ORDER BY created,id", arguments) {
+            let comments = try Self.rows(db, "SELECT substr(body,1,length(body)) FROM comments WHERE path IN (\(marks)) ORDER BY created,id", arguments) {
                 Self.string($0, 0)
             }
             let share = try Self.rows(db, "SELECT id,key,mode FROM shares WHERE family=? AND hash=? AND revoked=0",

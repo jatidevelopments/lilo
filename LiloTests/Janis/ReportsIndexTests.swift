@@ -65,12 +65,12 @@ final class ReportsIndexTests: XCTestCase {
                 }
                 XCTAssertEqual(states, [[path, "2.0", "3.0"]])
                 let comments = try ReportsIndex.rows(db, """
-                    SELECT id,page,body,created,path FROM comments WHERE path IN (?) ORDER BY created
+                    SELECT id,page,substr(body,1,length(body)),created,path FROM comments WHERE path IN (?) ORDER BY created
                     """, [.text(path)]) { row in
                     [String(row.integer(0)), String(row.integer(1)),
                      ReportsIndex.string(row, 2), ReportsIndex.string(row, 4)]
                 }
-                XCTAssertEqual(comments, [["1", "2", "From CLI", path], ["-456", "3", "From Lilo", path]])
+                XCTAssertEqual(comments, [["1", "2", "From CLI", path], ["2", "3", "From Lilo", path]])
             }
 
             try index.access(writing: true) { db in
@@ -81,6 +81,19 @@ final class ReportsIndexTests: XCTestCase {
             XCTAssertThrowsError(try index.mark(.done, path: path, approved: entry)) {
                 XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
             }
+        }
+    }
+
+    func testAutomaticRowIDsWhenLiloWritesFirst() throws {
+        try ReportsFixture.withIndex { index, path in
+            try index.comment(path: path, body: "Lilo", operation: -7)
+            try index.access(writing: true) { db in
+                try ReportsIndex.run(db, "INSERT INTO comments(path,page,body,created) VALUES(?,1,'CLI',2)", [.text(path)])
+            }
+            let ids = try index.access { db in
+                try ReportsIndex.rows(db, "SELECT id FROM comments ORDER BY id") { $0.integer(0) }
+            }
+            XCTAssertEqual(ids, [1, 2])
         }
     }
 
@@ -98,9 +111,9 @@ final class ReportsIndexTests: XCTestCase {
                 XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
             }
             let rows = try index.access { db in
-                try ReportsIndex.rows(db, "SELECT body FROM comments ORDER BY id") { ReportsIndex.string($0, 0) }
+                try ReportsIndex.rows(db, "SELECT substr(body,1,length(body)) FROM comments ORDER BY id") { ReportsIndex.string($0, 0) }
             }
-            XCTAssertEqual(rows, ["new", "existing"])
+            XCTAssertEqual(rows, ["existing", "new"])
         }
     }
 }

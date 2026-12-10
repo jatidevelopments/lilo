@@ -88,7 +88,7 @@ final class ReportsDocumentTests: XCTestCase {
             XCTAssertEqual(updated.comments, ["Reviewed"])
             try index.access { db in
                 let state = try ReportsIndex.rows(db, "SELECT done FROM state WHERE path=? AND done>=1", [.text(path)]) { _ in true }
-                let rows = try ReportsIndex.rows(db, "SELECT body FROM comments WHERE path=?", [.text(path)]) { ReportsIndex.string($0, 0) }
+                let rows = try ReportsIndex.rows(db, "SELECT substr(body,1,length(body)) FROM comments WHERE path=?", [.text(path)]) { ReportsIndex.string($0, 0) }
                 XCTAssertEqual(state, [true])
                 XCTAssertEqual(rows, ["Reviewed"])
             }
