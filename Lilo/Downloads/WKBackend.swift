@@ -38,21 +38,43 @@ final class WKBackend: NSObject {
 
     private var agentDownloads: [WKDownload: CheckedContinuation<DownloadItem, any Error>] = [:]
 
-    func agentDownload(_ download: WKDownload) async throws -> DownloadItem {
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                agentDownloads[download] = continuation
-                startTracking(download)
+    @MainActor
+    private final class AgentStart {
+        var download: WKDownload?
+        var continuation: CheckedContinuation<DownloadItem, any Error>?
+    }
+
+    // Install the delegate in WebKit's callback, before it asks for the destination.
+    func agentDownload(_ request: URLRequest, in view: WKWebView) async throws -> DownloadItem {
+        let start = AgentStart()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                start.continuation = continuation
+                view.startDownload(using: request) { download in
+                    guard let continuation = start.continuation else {
+                        download.cancel { _ in }
+                        return
+                    }
+                    start.continuation = nil
+                    start.download = download
+                    self.agentDownloads[download] = continuation
+                    self.startTracking(download)
+                }
             }
         } onCancel: {
             Task { @MainActor in
-                guard self.agentDownloads[download] != nil else { return }
-                if let id = self.activeDownloads[download] {
-                    self.cancel(id: id)
-                } else {
-                    let continuation = self.agentDownloads.removeValue(forKey: download)
-                    download.cancel { _ in
-                        continuation?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
+                let cancelled = AgentToolError("Download cancelled", code: "unclear_outcome")
+                if let continuation = start.continuation {
+                    start.continuation = nil
+                    continuation.resume(throwing: cancelled)
+                } else if let download = start.download, self.agentDownloads[download] != nil {
+                    if let id = self.activeDownloads[download] {
+                        self.cancel(id: id)
+                    } else {
+                        let continuation = self.agentDownloads.removeValue(forKey: download)
+                        download.delegate = nil
+                        download.cancel { _ in continuation?.resume(throwing: cancelled) }
                     }
                 }
             }
@@ -150,9 +172,15 @@ final class WKBackend: NSObject {
             item.state = .interrupted; item.error = DownloadInterruptReason.userCanceled.rawValue; item.endedAt = Date(); item.fileMissing = true
             return true
         }?.destinationPath
+        if let path { pendingDestinations.insert(path) }
         download.cancel { _ in
-            if let path { try? FileManager.default.removeItem(atPath: path) }
-            completion?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
+            Task { @MainActor in
+                if let path {
+                    try? FileManager.default.removeItem(atPath: path)
+                    self.pendingDestinations.remove(path)
+                }
+                completion?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
+            }
         }
     }
 

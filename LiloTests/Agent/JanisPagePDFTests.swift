@@ -74,8 +74,9 @@ final class JanisDownloadTests: AgentToolTestCase {
     }
 
     func testDownloadF1RejectsHTML() async throws {
-        let server = try await TinyHTTPServer { _ in
-            ("200 OK", ["Content-Type: text/html"], Data("<form>Sign in</form>".utf8))
+        let server = try await TinyHTTPServer { request in
+            if request.hasPrefix("GET /file ") { return ("302 Found", ["Location: /login"], Data()) }
+            return ("200 OK", ["Content-Type: text/html"], Data("<form>Sign in</form>".utf8))
         }
         let tab = try await newAgentTab()
         let reply = await client.callTool("download", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/file"])
@@ -91,8 +92,36 @@ final class JanisDownloadTests: AgentToolTestCase {
                        "file-2.zip")
     }
 
-    func testDownloadF3MapsCancellationToUnclearOutcome() {
-        XCTAssertEqual(WKBackend.agentFailure(URLError(.cancelled)).code, "unclear_outcome")
+    func testDownloadF3CancellationRemovesPartialFile() async throws {
+        let filename = "\(UUID()).bin"
+        let data = Data(repeating: 42, count: 50 * 1024 * 1024)
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\(filename)"], data)
+        }
+        let tab = try await newAgentTab()
+        let engine = try engine(forTab: tab)
+        let target = try XCTUnwrap(context.spaceManager?.space(with: agentsSpaceId))
+        let store = try context.profileContexts.context(for: target.profileId).downloads
+        let manager = context.downloadManager
+        var destination: String?
+        let observer = manager.addObserver { item in
+            guard item.filename == filename, item.state == .inProgress, let id = item.id, destination == nil else { return }
+            destination = item.destinationPath
+            Task { await manager.cancel(id: id, in: store) }
+        }
+        defer {
+            manager.removeObserver(observer)
+            if let destination { try? FileManager.default.removeItem(atPath: destination) }
+        }
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/\(filename)"))
+        do {
+            _ = try await manager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: store)
+            XCTFail("Expected cancellation")
+        } catch let error as AgentToolError {
+            XCTAssertEqual(error.code, "unclear_outcome")
+        }
+        withExtendedLifetime(server) {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(destination)))
     }
 
     func testDownloadF4MapsDiskFullToConflict() {
