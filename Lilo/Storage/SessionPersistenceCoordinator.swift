@@ -75,6 +75,7 @@ final class SessionPersistenceCoordinator {
         previous: [UUID: SpaceTabState] = [:], undo: SpaceTabStateStore.UndoRecord? = nil,
         prepare: () throws -> [(spaceId: UUID, state: SpaceTabState)],
         archives: () -> [TabArchive.Entry] = { [] },
+        displacedArchives: () throws -> [TabArchive.Entry] = { [] },
         publish: () -> Void
     ) async throws {
         do {
@@ -93,7 +94,7 @@ final class SessionPersistenceCoordinator {
             let states = try prepare()
             let batch = SpaceTabStateStore.StructureBatch(
                 id: id, owner: owner, revisions: expected.mapValues(\.committed),
-                archives: archives(), previous: previous, undo: undo
+                archives: archives(), displacedArchives: try displacedArchives(), previous: previous, undo: undo
             )
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)

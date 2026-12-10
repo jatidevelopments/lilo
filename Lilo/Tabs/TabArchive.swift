@@ -90,6 +90,35 @@ extension BrowserContext {
         }
     }
 
+    private func archiveApplying(_ entries: [TabArchive.Entry], removing removals: Set<UUID>, to existing: TabArchive) -> TabArchive {
+        var archive = existing
+        _ = archive.remove(removals)
+        let expiry = Date().addingTimeInterval(-TabArchive.maxAge)
+        // Undo inserts old entries alongside newer ones, so enforce the cap in chronological order.
+        let additions = entries.filter { entry in
+            entry.archivedAt > expiry && spaceManager?.space(with: entry.spaceId)?.isPrivate == false
+                && !archive.entries.contains { $0.id == entry.id }
+        }
+        let combined = (archive.entries + additions).enumerated().sorted {
+            if $0.element.archivedAt == $1.element.archivedAt { return $0.offset < $1.offset }
+            return $0.element.archivedAt < $1.element.archivedAt
+        }
+        archive.entries = []
+        for (_, entry) in combined { archive.add(entry) }
+        return archive
+    }
+
+    func janisDisplacedArchiveEntries(_ entries: [TabArchive.Entry], profileId: UUID) throws -> [TabArchive.Entry] {
+        guard !entries.isEmpty, let dbManager else { return [] }
+        let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
+        var projected = tabArchive
+        for (_, additions, removals) in try store.pendingArchiveChanges() {
+            projected = archiveApplying(additions, removing: removals, to: projected)
+        }
+        let remaining = Set(archiveApplying(entries, removing: [], to: projected).entries.map(\.id))
+        return projected.entries.filter { !remaining.contains($0.id) }
+    }
+
     // SQLite records delivery in the tab-removal transaction. Replay by entry ID if
     // the process stopped after writing the archive but before acknowledging delivery.
     @discardableResult
@@ -98,14 +127,7 @@ extension BrowserContext {
         do {
             let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
             try store.deliverPendingArchives { entries, removals in
-                var archive = tabArchive
-                _ = archive.remove(removals)
-                let expiry = Date().addingTimeInterval(-TabArchive.maxAge)
-                for entry in entries where entry.archivedAt > expiry
-                    && spaceManager?.space(with: entry.spaceId)?.isPrivate == false
-                    && !archive.entries.contains(where: { $0.id == entry.id }) {
-                    archive.add(entry)
-                }
+                let archive = archiveApplying(entries, removing: removals, to: tabArchive)
                 let persistent = archive.entries.filter { spaceManager?.space(with: $0.spaceId)?.isPrivate == false }
                 let url = Self.tabArchiveURL(appSupportDirectory)
                 try Self.tabArchiveQueue.sync {

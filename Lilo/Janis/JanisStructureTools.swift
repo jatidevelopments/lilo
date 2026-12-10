@@ -90,6 +90,7 @@ extension AgentControl {
                     return states
                 },
                 archives: { plan.archives },
+                displacedArchives: { try context.janisDisplacedArchiveEntries(plan.archives, profileId: profileId) },
                 publish: {
                     if !plan.archives.isEmpty, !context.deliverJanisArchives(profileId: profileId) {
                         plan.result["archivePending"] = "true"

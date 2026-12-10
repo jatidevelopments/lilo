@@ -96,6 +96,10 @@ enum Migrations {
                 """)
         }
 
+        migrator.registerMigration("janis-archive-undo-evictions") { db in
+            try db.execute(sql: "ALTER TABLE janisStructureBatches ADD COLUMN displacedArchives BLOB")
+        }
+
         try migrator.migrate(db)
     }
 

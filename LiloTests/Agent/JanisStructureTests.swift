@@ -368,6 +368,24 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
+    func testArchiveUndoRestoresEntryDisplacedByTheSpaceLimit() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        for index in 0..<TabArchive.maxPerSpace {
+            let url = try XCTUnwrap(URL(string: "about:blank#archive-limit-\(index)"))
+            context.tabArchive.add(.init(spaceId: space.id, url: url, title: "Existing"))
+        }
+        let oldest = try XCTUnwrap(context.tabArchive.entries.first)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#new-archive"), activate: false))
+        let archived = await client.callTool("tabs_archive", ["tabIds": [control.number(for: tab.id)]])
+        XCTAssertFalse(archived.isError, archived.text)
+        XCTAssertFalse(context.tabArchive.entries.contains(oldest))
+        let undone = await client.callTool("batch_undo", ["batchId": try structureBatchID(archived.text)])
+        XCTAssertFalse(undone.isError, undone.text)
+        XCTAssertTrue(context.tabArchive.entries.contains(oldest))
+        XCTAssertEqual(context.tabArchive.entries.count, TabArchive.maxPerSpace)
+    }
+
     func testArchiveWriteFailureReportsPendingAndCanBeReplayed() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")
