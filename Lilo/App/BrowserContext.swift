@@ -403,7 +403,7 @@ final class BrowserContext {
         spaceManager.delegate = self
         if !ProcessInfo.isRunningUnderXCTest { provisionJanisProfiles() }
         restoreTabArchive(bootstrap.tabArchive)
-        for profile in profileManager.profiles {
+        for profile in startupSnapshot.profiles {
             deliverJanisArchives(profileId: profile.id)
         }
         // After the state above: the alert's modal loop runs queued work that reads it.
