@@ -72,6 +72,37 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         assertFailure(await changed.value, .conflict)
     }
 
+    func testReportToolConsentDenialCommitAndVersionConflict() async throws {
+        let (index, path, home) = try ReportsFixture.makeIndex()
+        defer { try? FileManager.default.removeItem(at: home) }
+        control.reportsIndex = index
+        let args = ["id": ReportsIndex.reportID(path: path), "status": "done"]
+        func count() throws -> Int64? {
+            try index.access { db in
+                try ReportsIndex.rows(db, "SELECT count(*) FROM state") { $0.integer(0) }.first
+            }
+        }
+        let denied = Task { await client.callTool("report_status", args) }
+        try await answer(false)
+        let denial = await denied.value
+        XCTAssertTrue(denial.isError, denial.text)
+        XCTAssertEqual(denial.meta["lilo/errorCode"] as? String, "needs_user")
+        XCTAssertEqual(try count(), 0)
+        let allowed = Task { await client.callTool("report_status", args) }
+        try await answer()
+        let success = await allowed.value
+        XCTAssertFalse(success.isError, success.text)
+        XCTAssertEqual(try count(), 1)
+        try index.access(writing: true) { db in try ReportsIndex.run(db, "DELETE FROM state") }
+        let outdated = Task { await client.callTool("report_status", args) }
+        let asked = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
+        XCTAssertTrue(asked)
+        try index.access(writing: true) { db in try ReportsIndex.run(db, "UPDATE docs SET hash='cd5678',mtime=2") }
+        try await answer()
+        assertFailure(await outdated.value, .conflict, nextStep: "Neue Fassung laden.")
+        XCTAssertEqual(try count(), 0)
+    }
+
     private func answer(_ granted: Bool = true) async throws {
         let asked = await pollUntil(timeout: 5) { !self.control.pendingConsentAnswers.isEmpty }
         XCTAssertTrue(asked)

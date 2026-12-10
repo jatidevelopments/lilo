@@ -5,10 +5,17 @@ import XCTest
 
 enum ReportsFixture {
     static func withIndex(_ body: (ReportsIndex, String) throws -> Void) throws {
+        let (index, path, home) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try body(index, path)
+    }
+
+    static func makeIndex() throws -> (ReportsIndex, String, URL) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let index = ReportsIndex(url: directory.appendingPathComponent("index.sqlite"), timeout: 15)
+        let support = directory.appendingPathComponent("Library/Application Support/Reports")
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let index = ReportsIndex(url: support.appendingPathComponent("index.sqlite"), timeout: 15)
         try Data().write(to: index.url)
         try index.access(writing: true) { db in
             try ReportsIndex.run(db, "CREATE TABLE docs(path TEXT PRIMARY KEY, mtime REAL, title TEXT, pages INTEGER, shown INTEGER, hash TEXT)")
@@ -31,7 +38,7 @@ enum ReportsFixture {
         try index.access(writing: true) { db in
             try ReportsIndex.run(db, "INSERT INTO docs VALUES(?,1,'Report',1,1,'ab1234')", [.text(path)])
         }
-        try body(index, path)
+        return (index, path, directory)
     }
 }
 
@@ -95,6 +102,37 @@ final class ReportsIndexTests: XCTestCase {
             }
             XCTAssertEqual(ids, [1, 2])
         }
+    }
+
+    func testRealCLICompetesForLiloWriteTransaction() throws {
+        let (index, path, home) = try ReportsFixture.makeIndex()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cli = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("projects/Reports/cli/reports.py")
+        try XCTSkipUnless(FileManager.default.isReadableFile(atPath: cli.path))
+        func runCLI() throws -> (Int32, String) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.environment = ProcessInfo.processInfo.environment.merging(["HOME": home.path]) { _, fixture in fixture }
+            process.arguments = ["python3", cli.path, "comment", path, "CLI", "--operation-id", "-8"]
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            process.waitUntilExit()
+            return (process.terminationStatus, String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        }
+        try index.access(writing: true) { _ in
+            let (code, response) = try runCLI()
+            XCTAssertNotEqual(code, 0)
+            XCTAssertTrue(response.contains("busy:"), response)
+        }
+        try index.comment(path: path, body: "Lilo", operation: -7)
+        let (code, response) = try runCLI()
+        XCTAssertEqual(code, 0, response)
+        let ids = try index.access { db in
+            try ReportsIndex.rows(db, "SELECT id FROM comments ORDER BY id") { $0.integer(0) }
+        }
+        XCTAssertEqual(ids, [1, 2])
     }
 
     func testLockedWriterAndIdempotentRetry() throws {

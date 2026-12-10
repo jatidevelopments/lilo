@@ -512,6 +512,25 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(savedState.foldersById[folder.id]?.name, "Pinned")
     }
 
+    func testRestoreDocumentTabKeepsPinnedReportVersion() throws {
+        try ReportsFixture.withIndex { index, path in
+            try Data().write(to: URL(fileURLWithPath: path))
+            let document = try index.document(path: path)
+            let tab = Tab(url: document.reference.url, title: document.version.title, spaceId: space.id, kind: .document)
+            let state = try BrowserStateFixture(spaceId: space.id, activeTabId: tab.id, tabs: [tab], folders: [], treeItems: [])
+            try save(state)
+            let restored = try restore(spaceId: space.id, activeTabId: tab.id)
+            let restoredTab = try XCTUnwrap(restored.tabsById[tab.id])
+            XCTAssertEqual(restoredTab.kind, .document)
+            XCTAssertEqual(ReportsDocument.Reference(url: restoredTab.url), document.reference)
+            try index.access(writing: true) { db in try ReportsIndex.run(db, "UPDATE docs SET hash='cd5678'") }
+            let reference = try XCTUnwrap(ReportsDocument.Reference(url: restoredTab.url))
+            XCTAssertThrowsError(try index.document(path: reference.path, reference: reference)) {
+                XCTAssertEqual($0 as? ReportsIndex.Failure, .conflict)
+            }
+        }
+    }
+
     func testSaveAndRestoreSpaceTabStatePersistsTabsFoldersTreeAndActiveTab() throws {
         let folderId = UUID()
         let tabId = UUID()

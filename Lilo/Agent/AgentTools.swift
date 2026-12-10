@@ -277,7 +277,7 @@ enum AgentTools {
     private static func reportTool(
         _ name: String, arguments: [String: Any], level: JanisAgentPolicy.Level, session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
-        let index = ReportsIndex()
+        let index = control.reportsIndex
         let id = arguments["id"] as? String ?? ""
         let family = name == "reports_search" ? nil : try index.family(id: id)
         control.followConversation(session)
@@ -323,7 +323,7 @@ enum AgentTools {
                   !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                 throw JanisAgentPolicy.changed
             }
-            if let family, try index.family(id: id).current != family.current { throw JanisAgentPolicy.changed }
+            if let family, (try? index.family(id: id).current) != family.current { throw ReportsIndex.Failure.conflict }
         }
 
         if name == "reports_search" {
