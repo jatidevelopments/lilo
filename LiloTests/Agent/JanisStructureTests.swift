@@ -69,4 +69,20 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertFalse(closed.isError, closed.text)
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
+
+    func testTabsMoveRejectsAnotherProfile() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let manager = try XCTUnwrap(context.spaceManager)
+        let profiles = try XCTUnwrap(context.profileManager)
+        let otherProfile = try profiles.createProfile(name: "Other profile")
+        let destination = try manager.createSpace(name: "Other profile Space", profileId: otherProfile.id)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#profile")))
+        let reply = await client.callTool("tabs_move", [
+            "tabIds": [control.number(for: tab.id)], "spaceId": destination.id.uuidString
+        ])
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertEqual(reply.meta["lilo/nextStep"] as? String, "Choose a destination in the same profile.".localized)
+        XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
+    }
 }

@@ -164,7 +164,7 @@ extension MainWindowController {
     /// `undoable: false` neither records the tab for Cmd+Shift+T nor shows the undo toast; batch
     /// closes use it and record their own entries so a single toast can undo them all.
     /// `askingPage: false` skips the page's beforeunload handler, for a close no one is there to confirm.
-    // janis: A committed close still runs the native runtime and surface cleanup.
+    /// janis: A committed close still runs the native runtime and surface cleanup.
     func closeTabStateFirst(id: UUID, undoable: Bool = true, askingPage: Bool = true, structureCommitted: Bool = false) {
         guard confirmTerminalClose(id: id, undoable: undoable) else { return }
         // A page with a beforeunload handler gets to object first: WebKit runs the confirm panel

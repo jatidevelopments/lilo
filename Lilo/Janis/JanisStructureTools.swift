@@ -100,6 +100,13 @@ extension AgentControl {
             if numbers.contains(where: { self.janisTarget($0, session: session) == nil }) { throw janisMissingTabs(session) }
             throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
         }
+        guard targets.allSatisfy({ _, tab in
+            guard let (owner, moved) = context.browserState.durableTab(for: tab.id) else { return false }
+            return owner == spaceId && moved.groupId == folderId
+        }) else {
+            throw AgentToolError("The browser could not complete the action", code: "unclear_outcome",
+                                 nextStep: "Load the current tab list.".localized)
+        }
         return ["batchId": batchId.uuidString]
     }
 
