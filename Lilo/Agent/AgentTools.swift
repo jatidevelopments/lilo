@@ -278,7 +278,7 @@ enum AgentTools {
                   page.port == url.port else { throw JanisAgentPolicy.changed }
         }
         guard let target = control.janisTarget(arguments["tabId"], session: session),
-              target.1.id == engine.id, (!target.0.isPrivate || target.0.id == session.isolatedSpaceId),
+              target.1.id == engine.id, !target.0.isPrivate || target.0.id == session.isolatedSpaceId,
               let context = control.context,
               !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
             throw JanisAgentPolicy.changed
