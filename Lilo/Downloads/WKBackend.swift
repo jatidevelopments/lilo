@@ -31,8 +31,6 @@ final class WKBackend: NSObject {
     /// Downloads whose file WebKit has not written yet: the first bytes quarantine it, so it never
     /// sits unquarantined while it downloads, nor once interrupted.
     private var unquarantined: [Int64: (path: String, source: String)] = [:]
-    /// Destinations proposed to downloads still deciding where to go (extension suggestion, save panel): WebKit writes nothing there yet.
-    private var pendingDestinations: Set<String> = []
     /// The download's URL and the page it came from, written to the finished file as Chrome and Safari do. Private Spaces' have none.
     private var whereFroms: [Int64: [String]] = [:]
 
@@ -152,6 +150,7 @@ final class WKBackend: NSObject {
               item.state == .paused || item.state == .interrupted,
               let resumeData = item.resumeData,
               let wv = webView else { return false }
+        guard InFlightDownloads.reserve(URL(fileURLWithPath: item.destinationPath)) else { return false }
         let download = await wv.resumeDownload(fromResumeData: resumeData)
         download.delegate = self
         activeDownloads[download] = id
@@ -168,21 +167,21 @@ final class WKBackend: NSObject {
     func cancel(id: Int64) {
         guard let download = activeDownloads.first(where: { $0.value == id })?.key else { return }
         let completion = agentDownloads.removeValue(forKey: download)
+        approvedOrigins.removeValue(forKey: download)
         stopObservingProgress(for: download)
         whereFroms[id] = nil
         activeDownloads.removeValue(forKey: download)
         // WebKit leaves the bytes it wrote under the final name. Chrome deletes them; the row says the file is gone, so nothing
         // later deletes another download that takes the name.
-        let path = flight.settle(id) { item in
+        let path = flight.settle(id, releasingDestination: false) { item in
             item.state = .interrupted; item.error = DownloadInterruptReason.userCanceled.rawValue; item.endedAt = Date(); item.fileMissing = true
             return true
         }?.destinationPath
-        if let path { pendingDestinations.insert(path) }
         download.cancel { _ in
             Task { @MainActor in
                 if let path {
                     try? FileManager.default.removeItem(atPath: path)
-                    self.pendingDestinations.remove(path)
+                    InFlightDownloads.release(URL(fileURLWithPath: path))
                 }
                 completion?.resume(throwing: AgentToolError("Download cancelled", code: "unclear_outcome"))
             }
@@ -272,7 +271,7 @@ final class WKBackend: NSObject {
             ext = "\(inner).\(ext)"
         }
         var counter = agent ? 2 : 1
-        while reserved.contains(finalURL.path) || FileManager.default.fileExists(atPath: finalURL.path) {
+        while reserved.contains(finalURL.standardizedFileURL.resolvingSymlinksInPath().path) || FileManager.default.fileExists(atPath: finalURL.path) {
             let basename = agent ? "\(name)-\(counter)" : "\(name) (\(counter))"
             let newName = ext.isEmpty ? basename : "\(basename).\(ext)"
             finalURL = destination.deletingLastPathComponent().appendingPathComponent(newName)
@@ -322,8 +321,8 @@ extension WKBackend: WKDownloadDelegate {
         guard !rejected else { return nil }
         let (dir, proposedURL) = await MainActor.run {
             let dir = resolvedDownloadsFolder(downloadsFolderProvider())
-            let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: pendingDestinations.union(flight.destinationPaths), agent: agent)
-            pendingDestinations.insert(url.path)
+            let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: InFlightDownloads.destinationPaths, agent: agent)
+            _ = InFlightDownloads.reserve(url)
             return (dir, url)
         }
         var item = DownloadItem(id: nil, url: response.url?.absoluteString ?? "",
@@ -339,7 +338,7 @@ extension WKBackend: WKDownloadDelegate {
             selected = await destination(for: suggested.url, from: await download.webView, prompts: suggested.prompts)
         }
         guard let finalURL = selected else {
-            await MainActor.run { _ = pendingDestinations.remove(proposedURL.path) }
+            await MainActor.run { InFlightDownloads.release(proposedURL) }
             return nil
         }
         item.filename = finalURL.lastPathComponent
@@ -347,9 +346,17 @@ extension WKBackend: WKDownloadDelegate {
 
         let tracked: Bool = await MainActor.run { [item] in
             var item = item
-            pendingDestinations.remove(proposedURL.path)
-            guard !agent || agentDownloads[download] != nil else { return false }
+            if finalURL != proposedURL {
+                InFlightDownloads.release(proposedURL)
+                guard InFlightDownloads.reserve(finalURL) else { return false }
+            }
+            guard !agent || agentDownloads[download] != nil else {
+                InFlightDownloads.release(finalURL)
+                return false
+            }
             guard (try? store?.insert(&item)) != nil, let id = item.id else {
+                InFlightDownloads.release(finalURL)
+                approvedOrigins.removeValue(forKey: download)
                 agentDownloads.removeValue(forKey: download)?.resume(throwing: AgentToolError("Download could not be tracked", code: "conflict"))
                 // Returning nil from decideDestination makes WebKit cancel silently, so leave a trail.
                 Self.logger.error("download dropped before tracking (store nil or insert failed), WebKit will cancel: \(finalURL.lastPathComponent, privacy: .private) from \(response.url?.absoluteString ?? "nil", privacy: .private)")

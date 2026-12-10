@@ -73,7 +73,12 @@ final class URLSessionBackend: NSObject {
     /// once the download completes; otherwise the name is made unique in the downloads folder.
     @discardableResult
     func startDownload(request: URLRequest, suggestedFilename: String, destination: URL? = nil) throws -> Int64 {
-        let finalURL = destination ?? WKBackend.resolveDestination(for: suggestedFilename, in: resolvedDownloadsFolder(downloadsFolderProvider()))
+        let finalURL = destination ?? WKBackend.resolveDestination(
+            for: suggestedFilename, in: resolvedDownloadsFolder(downloadsFolderProvider()), reserved: InFlightDownloads.destinationPaths
+        )
+        guard InFlightDownloads.reserve(finalURL) else { throw CocoaError(.fileWriteFileExists) }
+        var started = false
+        defer { if !started { InFlightDownloads.release(finalURL) } }
 
         var item = DownloadItem(
             id: nil,
@@ -95,6 +100,7 @@ final class URLSessionBackend: NSObject {
         registerRecord(for: task.taskIdentifier, destination: finalURL, replacesExisting: destination != nil)
         flight.begin(id, item)
         task.resume()
+        started = true
         return id
     }
 
@@ -127,7 +133,14 @@ final class URLSessionBackend: NSObject {
         item.error = nil
         item.endedAt = nil
         // The row first: a failed write leaves no task tracked that nothing would ever start.
-        try store?.update(item)
+        let destination = URL(fileURLWithPath: item.destinationPath)
+        guard InFlightDownloads.reserve(destination) else { throw CocoaError(.fileWriteFileExists) }
+        do {
+            try store?.update(item)
+        } catch {
+            InFlightDownloads.release(destination)
+            throw error
+        }
         let task = session.downloadTask(withResumeData: resumeData)
         activeTasks[task.taskIdentifier] = (task, id)
         registerRecord(for: task.taskIdentifier, destination: URL(fileURLWithPath: item.destinationPath))

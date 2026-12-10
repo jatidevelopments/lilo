@@ -17,7 +17,15 @@ final class InFlightDownloads {
     /// Each item keeps the store it was inserted into: a profile switch must not redirect its writes.
     private var items: [Int64: (item: DownloadItem, store: DownloadStore?)] = [:]
 
-    var destinationPaths: Set<String> { Set(items.values.map(\.item.destinationPath)) }
+    private(set) static var destinationPaths: Set<String> = []
+
+    static func reserve(_ url: URL) -> Bool {
+        destinationPaths.insert(url.standardizedFileURL.resolvingSymlinksInPath().path).inserted
+    }
+
+    static func release(_ url: URL) {
+        destinationPaths.remove(url.standardizedFileURL.resolvingSymlinksInPath().path)
+    }
 
     /// Registers a newly started (or resumed) download of the current store and notifies.
     func begin(_ id: Int64, _ item: DownloadItem) {
@@ -39,11 +47,12 @@ final class InFlightDownloads {
     /// `mutate`, drop it from the in-flight set, persist, and notify. `mutate` returning false
     /// aborts with no side effects (a late callback racing an earlier transition).
     @discardableResult
-    func settle(_ id: Int64, _ mutate: (inout DownloadItem) -> Bool) -> DownloadItem? {
+    func settle(_ id: Int64, releasingDestination: Bool = true, _ mutate: (inout DownloadItem) -> Bool) -> DownloadItem? {
         let entry = items[id]
         guard var item = entry?.item ?? (try? store?.fetch(id: id)) else { return nil }
         guard mutate(&item) else { return nil }
         items.removeValue(forKey: id)
+        if releasingDestination, entry != nil { Self.release(URL(fileURLWithPath: item.destinationPath)) }
         let itemStore = entry?.store ?? store
         loggingPersistenceError("download.update[\(id)]") {
             try itemStore?.update(item)
