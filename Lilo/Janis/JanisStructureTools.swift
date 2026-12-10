@@ -645,8 +645,12 @@ extension AgentControl {
             return (entry.id, Self.janisReconcileCheckpoint(entry.state, available: &available, savedIds: savedIds))
         }
         var destinations: [UUID: UUID] = [:]
+        var openDestinations: Set<UUID> = []
         for entry in restored {
-            for tab in entry.state.tree.janisTabs { destinations[tab.id] = entry.spaceId }
+            for tab in entry.state.tree.janisTabs {
+                destinations[tab.id] = entry.spaceId
+                if !tab.isClosed { openDestinations.insert(tab.id) }
+            }
         }
         let restoredIds = Set(restored.map(\.spaceId))
         for space in spaces where !restoredIds.contains(space.id) {
@@ -662,7 +666,10 @@ extension AgentControl {
             }
             let state = entry.state
             let live = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
-            let removed = live.filter { !$0.isClosed && destinations[$0.id] == nil && restoredIds.contains(space.id) }
+            let removed = live.filter {
+                !$0.isClosed && !openDestinations.contains($0.id)
+                    && (restoredIds.contains(space.id) || destinations[$0.id] != nil)
+            }
             let locked = current.tree.janisLockedTabIds
             guard current.tree == state.tree || (locked.isEmpty && state.tree.janisLockedTabIds.isEmpty) else {
                 throw Self.janisStructureConflict
@@ -692,7 +699,7 @@ extension AgentControl {
             plan.touched.insert(space.id)
         }
         plan.publications.append {
-            for (tabId, destinationId) in destinations {
+            for (tabId, destinationId) in destinations where openDestinations.contains(tabId) {
                 guard let sourceId = context.browserState.owningSpaceId(forTab: tabId), sourceId != destinationId,
                       let source = byId[sourceId], let target = byId[destinationId] else { continue }
                 Self.janisPublishMove(tabId: tabId, from: source, to: target, context: context,
