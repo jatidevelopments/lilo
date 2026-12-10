@@ -321,8 +321,7 @@ extension WKBackend: WKDownloadDelegate {
         guard !rejected else { return nil }
         let (dir, proposedURL) = await MainActor.run {
             let dir = resolvedDownloadsFolder(downloadsFolderProvider())
-            let url = Self.resolveDestination(for: suggestedFilename, in: dir, reserved: InFlightDownloads.destinationPaths, agent: agent)
-            _ = InFlightDownloads.reserve(url)
+            let url = InFlightDownloads.reserveAvailableName(suggestedFilename, in: dir, agent: agent)
             return (dir, url)
         }
         var item = DownloadItem(id: nil, url: response.url?.absoluteString ?? "",

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The user-chosen downloads folder, or the system Downloads directory as fallback.
 @MainActor
@@ -17,14 +18,25 @@ final class InFlightDownloads {
     /// Each item keeps the store it was inserted into: a profile switch must not redirect its writes.
     private var items: [Int64: (item: DownloadItem, store: DownloadStore?)] = [:]
 
-    private(set) static var destinationPaths: Set<String> = []
+    private nonisolated static let reservations = OSAllocatedUnfairLock(initialState: Set<String>())
+    nonisolated static var destinationPaths: Set<String> { reservations.withLock { $0 } }
 
-    static func reserve(_ url: URL) -> Bool {
-        destinationPaths.insert(url.standardizedFileURL.resolvingSymlinksInPath().path).inserted
+    nonisolated static func reserve(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        return reservations.withLock { $0.insert(path).inserted }
     }
 
-    static func release(_ url: URL) {
-        destinationPaths.remove(url.standardizedFileURL.resolvingSymlinksInPath().path)
+    nonisolated static func release(_ url: URL) {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        reservations.withLock { _ = $0.remove(path) }
+    }
+
+    nonisolated static func reserveAvailableName(_ filename: String, in directory: URL, agent: Bool = false) -> URL {
+        reservations.withLock { paths in
+            let url = WKBackend.resolveDestination(for: filename, in: directory, reserved: paths, agent: agent)
+            paths.insert(url.standardizedFileURL.resolvingSymlinksInPath().path)
+            return url
+        }
     }
 
     /// Registers a newly started (or resumed) download of the current store and notifies.

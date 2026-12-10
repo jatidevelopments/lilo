@@ -28,6 +28,7 @@ final class URLSessionBackend: NSObject {
     /// task itself keeps pause/cancel synchronous: looking it up through `session.tasks` would cost
     /// an async round trip per download, paid N times on the quit path.
     private var activeTasks: [Int: (task: URLSessionDownloadTask, id: Int64)] = [:]
+    private var cancellingDestinations: [Int: URL] = [:]
 
     private let flight = InFlightDownloads()
 
@@ -73,10 +74,13 @@ final class URLSessionBackend: NSObject {
     /// once the download completes; otherwise the name is made unique in the downloads folder.
     @discardableResult
     func startDownload(request: URLRequest, suggestedFilename: String, destination: URL? = nil) throws -> Int64 {
-        let finalURL = destination ?? WKBackend.resolveDestination(
-            for: suggestedFilename, in: resolvedDownloadsFolder(downloadsFolderProvider()), reserved: InFlightDownloads.destinationPaths
-        )
-        guard InFlightDownloads.reserve(finalURL) else { throw CocoaError(.fileWriteFileExists) }
+        let finalURL: URL
+        if let destination {
+            guard InFlightDownloads.reserve(destination) else { throw CocoaError(.fileWriteFileExists) }
+            finalURL = destination
+        } else {
+            finalURL = InFlightDownloads.reserveAvailableName(suggestedFilename, in: resolvedDownloadsFolder(downloadsFolderProvider()))
+        }
         var started = false
         defer { if !started { InFlightDownloads.release(finalURL) } }
 
@@ -150,8 +154,9 @@ final class URLSessionBackend: NSObject {
 
     func cancel(id: Int64) {
         guard let entry = activeTasks.first(where: { $0.value.id == id }) else { return }
+        if let record = record(for: entry.key) { cancellingDestinations[entry.key] = record.destination }
         entry.value.task.cancel(); activeTasks.removeValue(forKey: entry.key); removeRecord(for: entry.key)
-        flight.settle(id) { item in
+        flight.settle(id, releasingDestination: cancellingDestinations[entry.key] == nil) { item in
             item.state = .interrupted; item.error = DownloadInterruptReason.userCanceled.rawValue; item.endedAt = Date()
             return true
         }
@@ -208,12 +213,15 @@ extension URLSessionBackend: URLSessionDownloadDelegate {
             }
             failure = reason.rawValue
         } else {
+            var alternate: URL?
+            defer { if let alternate { InFlightDownloads.release(alternate) } }
             do {
-                if !record.replacesExisting {
-                    // Another download may have taken the name since this one started.
-                    destination = WKBackend.resolveDestination(
-                        for: destination.lastPathComponent, in: destination.deletingLastPathComponent()
-                    )
+                if !record.replacesExisting, FileManager.default.fileExists(atPath: destination.path) {
+                    // An external writer can still claim the original name while the request runs.
+                    let reserved = InFlightDownloads.reserveAvailableName(destination.lastPathComponent,
+                                                                          in: destination.deletingLastPathComponent())
+                    alternate = reserved
+                    destination = reserved
                 }
                 if record.replacesExisting, FileManager.default.fileExists(atPath: destination.path) {
                     _ = try FileManager.default.replaceItemAt(destination, withItemAt: location)
@@ -252,11 +260,14 @@ extension URLSessionBackend: URLSessionDownloadDelegate {
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
-        // pause and cancel settle the cancellations they cause themselves.
-        guard let error, (error as? URLError)?.code != .cancelled else { return }
         let taskId = task.taskIdentifier
         Task { @MainActor in
-            guard let id = activeTasks[taskId]?.id else { return }
+            if let destination = cancellingDestinations.removeValue(forKey: taskId) {
+                InFlightDownloads.release(destination)
+            }
+            // Pause and cancel settle the UI state themselves.
+            guard let error, (error as? URLError)?.code != .cancelled,
+                  let id = activeTasks[taskId]?.id else { return }
             if (error as? URLError)?.userInfo[NSURLSessionDownloadTaskResumeData] is Data { onResumableFailure?(id, error) }
             let settled = flight.settle(id) { item in
                 // If we already marked complete in didFinishDownloadingTo, skip
