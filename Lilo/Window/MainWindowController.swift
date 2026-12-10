@@ -927,6 +927,7 @@ extension MainWindowController: NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        context.sessionPersistenceCoordinator?.setSidebarDragActive(false, in: self)
         // AppKit closes the windows after applicationWillTerminate: saving now would hit closed databases.
         guard !context.isTerminating else { return }
         documentPiP.close()

@@ -10,6 +10,7 @@ import {
 	type SidebarZoneRef,
 } from "../lib/dndEngine/adapters/sidebar";
 import { folderDropIndex } from "../lib/sidebarDnd/folderTargeting";
+import { postMessage } from "../lib/bridge/index";
 import { folderActions, tabActions } from "../lib/bridge/actions";
 import type {
 	BridgeSidebarDropPayload,
@@ -70,6 +71,14 @@ function publishDragActive(): void {
 	const active = isSidebarDragActive();
 	if (active === publishedDragActive) return;
 	publishedDragActive = active;
+	// Drop handlers send their mutations in this turn, before the drag reservation is released.
+	if (active) {
+		postMessage("sidebarDragChanged", { active: true });
+	} else {
+		queueMicrotask(() => {
+			if (!publishedDragActive) postMessage("sidebarDragChanged", { active: false });
+		});
+	}
 	document.documentElement.classList.toggle("sidebar-dnd-active", active);
 	document.body.classList.toggle("sidebar-dnd-active", active);
 	document.dispatchEvent(new CustomEvent("lilo-sidebar-dnd-active-change"));

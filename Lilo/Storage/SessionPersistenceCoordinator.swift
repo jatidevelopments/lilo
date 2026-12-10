@@ -7,6 +7,7 @@ import GRDB
 final class SessionPersistenceCoordinator {
     // janis: Reservations cover the live mutation as well as the storage commit.
     enum StructureReservationError: Error { case busy }
+    private let draggingWindows = NSHashTable<MainWindowController>.weakObjects()
     private var reservedSpaces: Set<UUID> = []
     private let dbManager: DatabaseManager
     private let liveStore: (UUID) -> SessionPersistence?
@@ -14,6 +15,24 @@ final class SessionPersistenceCoordinator {
     init(dbManager: DatabaseManager, liveStore: @escaping (UUID) -> SessionPersistence?) {
         self.dbManager = dbManager
         self.liveStore = liveStore
+    }
+
+    func setSidebarDragActive(_ active: Bool, in window: MainWindowController) {
+        if active {
+            draggingWindows.add(window)
+        } else {
+            draggingWindows.remove(window)
+        }
+    }
+
+    private func waitForSidebarDrag() async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(10)
+        while !draggingWindows.allObjects.isEmpty {
+            guard clock.now < deadline else { throw StructureReservationError.busy }
+            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(50)))
+        }
+        try Task.checkCancellation()
     }
 
     func withStructureReservation<T>(spaces: Set<UUID>, perform: () throws -> T) throws -> T {
@@ -32,7 +51,8 @@ final class SessionPersistenceCoordinator {
         _ batch: SpaceTabStateStore.StructureBatch,
         states: [(spaceId: UUID, state: SpaceTabState)],
         inProfile profileId: UUID
-    ) throws {
+    ) async throws {
+        try await waitForSidebarDrag()
         try withStructureReservation(spaces: Set(batch.revisions.keys)) {
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)

@@ -10,6 +10,7 @@ final class SpaceBridgeHandler: BridgeHandler {
         "createSpace",
         "deleteSpace",
         "switchSpace",
+        "sidebarDragChanged",
         "moveTabToSpace",
         "moveFolderToSpace",
         "moveSpace",
@@ -66,6 +67,11 @@ final class SpaceBridgeHandler: BridgeHandler {
             let transitionId = message.string("transitionId")
             guard let windowController else { break }
             windowController.requestSpaceSwitch(id: id, transitionId: transitionId)
+
+        case "sidebarDragChanged":
+            guard let windowController else { break }
+            windowController.context.sessionPersistenceCoordinator?
+                .setSidebarDragActive(message.bool("active"), in: windowController)
 
         case "moveTabToSpace":
             guard let tabId = message.uuid("tabId"), let spaceId = message.uuid("spaceId") else { break }

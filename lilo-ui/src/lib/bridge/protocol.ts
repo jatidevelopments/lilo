@@ -663,6 +663,7 @@ export interface BridgeCommandPayloadMap {
 	setWallpaperColorWatch: { enabled: boolean };
 	/** The system color sampler, answered by `screenColorSampled`. */
 	sampleScreenColor: EmptyPayload;
+	sidebarDragChanged: { active: boolean };
 	sidebarOverlayChanged: { visible: boolean };
 	/** A system screen covers the page (Settings, History, Downloads, ...); ⌘W closes it before the tab. */
 	pageShellChanged: { open: boolean };
