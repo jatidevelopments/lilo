@@ -94,11 +94,11 @@ final class JanisDownloadTests: AgentToolTestCase {
 
     func testApprovedDownloadRejectsCrossOriginRedirect() async throws {
         let target = try await TinyHTTPServer { _ in
-            ("200 OK", ["Content-Type": "application/octet-stream"], Data([1]))
+            ("200 OK", ["Content-Type: application/octet-stream"], Data([1]))
         }
         let targetPort = target.port
         let source = try await TinyHTTPServer { _ in
-            ("302 Found", ["Location": "http://127.0.0.1:\(targetPort)/file.bin"], Data())
+            ("302 Found", ["Location: http://127.0.0.1:\(targetPort)/file.bin"], Data())
         }
         defer {
             withExtendedLifetime(source) {}
@@ -130,7 +130,7 @@ final class JanisDownloadTests: AgentToolTestCase {
     func testDownloadF2ReservesTheSameNameAcrossProfiles() async throws {
         let filename = "\(UUID()).zip"
         let server = try await TinyHTTPServer { _ in
-            ("200 OK", ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=\(filename)"], Data([1]))
+            ("200 OK", ["Content-Type: application/octet-stream", "Content-Disposition: attachment; filename=\(filename)"], Data([1]))
         }
         defer { withExtendedLifetime(server) {} }
         let profiles = try XCTUnwrap(context.profileManager)
@@ -148,7 +148,7 @@ final class JanisDownloadTests: AgentToolTestCase {
         let releaseFirst = DispatchSemaphore(value: 0)
         let firstServer = try await TinyHTTPServer { _ in
             _ = releaseFirst.wait(timeout: .now() + 10)
-            return ("200 OK", ["Content-Type": "application/octet-stream"], Data([1]))
+            return ("200 OK", ["Content-Type: application/octet-stream"], Data([1]))
         }
         let firstURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(firstServer.port)/file"))
         let firstId = try manager.startExtensionDownload(request: URLRequest(url: firstURL), suggestedFilename: filename, in: first)
