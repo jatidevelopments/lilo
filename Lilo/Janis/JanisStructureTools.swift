@@ -12,6 +12,7 @@ extension AgentControl {
         var previous: [UUID: SpaceTabState] = [:]
         var checks: [() -> Bool] = []
         var closeChecks: [() throws -> Void] = []
+        var closeTargets: [UUID] = []
 
         func include(_ space: Space, from live: BrowserStateStore) throws {
             guard !space.isPrivate, profileId == nil || profileId == space.profileId else {
@@ -78,14 +79,32 @@ extension AgentControl {
         let batchId = UUID()
         do {
             let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
+            try plan.closeChecks.forEach { try $0() }
+            let closeTargets = plan.closeTargets.map { id in
+                let engine = context.browserState.liveEngine(forTab: id)
+                return (id: id, engine: engine, revision: engine?.closeDocumentRevision)
+            }
+            for target in closeTargets {
+                guard let engine = target.engine else { continue }
+                guard await engine.permitsAgentClose() else {
+                    throw AgentToolError("Tab has unsaved input.".localized, code: "conflict",
+                                         nextStep: "Save the input in Lilo, then retry.".localized)
+                }
+            }
             try await coordinator.persistStructureBatch(
                 id: batchId, owner: session?.id.uuidString ?? "janis-local", expected: expected, inProfile: profileId,
                 previous: plan.previous,
                 prepare: {
+                    try Task.checkCancellation()
                     if let session, self.janisStopped || session.janisStopped || session.connection.isClosed {
                         throw AgentToolError("Agent actions are stopped", code: "needs_user")
                     }
                     guard authorized(), plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
+                    guard closeTargets.allSatisfy({ target in
+                        context.browserState.liveEngine(forTab: target.id) === target.engine
+                            && target.engine?.closeDocumentRevision == target.revision
+                            && target.engine?.isLoading != true
+                    }) else { throw Self.janisStructureConflict }
                     try plan.closeChecks.forEach { try $0() }
                     return states
                 },
@@ -95,6 +114,7 @@ extension AgentControl {
                     if !plan.archives.isEmpty, !context.deliverJanisArchives(profileId: profileId) {
                         plan.result["archivePending"] = "true"
                     }
+                    for target in closeTargets { target.engine?.finishApprovedAgentClose() }
                     for publish in plan.publications { publish() }
                 }
             )
@@ -513,12 +533,13 @@ extension AgentControl {
             }
             try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
         }
+        plan.closeTargets.append(contentsOf: targets.map { $0.1.id })
         plan.closeChecks.append {
             for (_, tab) in targets {
                 guard let (_, durable) = context.browserState.durableTab(for: tab.id) else { continue }
                 let engine = context.browserState.liveEngine(forTab: tab.id)
                 if context.browserState.runtimeOverlay.applied(to: durable).hasUnsavedFormData
-                    || engine?.isFormDirty == true || engine?.hasBeforeUnloadRegistration == true {
+                    || engine?.isFormDirty == true {
                     throw AgentToolError("Tab has unsaved input.".localized, code: "conflict",
                                          nextStep: "Save the input in Lilo, then retry.".localized)
                 }

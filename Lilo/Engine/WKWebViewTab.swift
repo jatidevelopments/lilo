@@ -359,7 +359,11 @@ final class WKWebViewTab: NSObject {
     /// Last form-dirty state reported to the delegate; a committed navigation clears it, since the
     /// page that held the edits is gone.
     var isFormDirty = false
-    var hasBeforeUnloadRegistration = false
+    private var agentCloseCheck: CheckedContinuation<Bool, Never>?
+    private var agentCloseVerdict: Bool?
+    private var agentCloseBarrier: Bool?
+    private var agentCloseCheckID: UUID?
+    private(set) var closeDocumentRevision: UInt64 = 0
     /// A subframe reported edits: they keep the tab dirty until a committed navigation, whatever the main frame reports.
     var hasDirtySubframeForm = false
     /// Last call controls the page reported; a committed navigation clears them with the page's handlers.
@@ -509,9 +513,62 @@ final class WKWebViewTab: NSObject {
 
     func ownsWebView(_ candidate: WKWebView) -> Bool { webView === candidate }
 
+    /// Consult WebKit's close path without publishing a tab close or showing a prompt.
+    func permitsAgentClose() async -> Bool {
+        if isPageLost { return true }
+        if isFrozen {
+            await withCheckedContinuation { continuation in
+                resume { continuation.resume() }
+            }
+        }
+        guard !Task.isCancelled, !isFrozen, agentCloseCheck == nil, !isAskingToClose, !isLeaving, !isUnresponsive,
+              !isLoading, modalDialogs.isEmpty else { return false }
+        return await withCheckedContinuation { continuation in
+            let checkID = UUID()
+            agentCloseCheck = continuation
+            agentCloseCheckID = checkID
+            let accessors = WebViewPrivateAccessors(webView)
+            guard let closes = accessors.bool("_tryClose") else {
+                finishAgentCloseCheck(allowed: false)
+                return
+            }
+            if closes {
+                finishAgentCloseCheck(allowed: true)
+                return
+            }
+            // WebKit can request closure on an IPC timeout. Wait for the process to
+            // answer after beforeunload so a slow page still gets to object.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.agentCloseCheckID == checkID else { return }
+                self.finishAgentCloseCheck(allowed: false)
+            }
+            accessors.evaluateWithoutUserGesture("true", in: nil, in: .defaultClient) { [weak self] value in
+                guard let self, self.agentCloseCheckID == checkID else { return }
+                self.agentCloseBarrier = value as? Bool == true
+                if let allowed = self.agentCloseVerdict {
+                    self.finishAgentCloseCheck(allowed: allowed && self.agentCloseBarrier == true)
+                }
+            }
+        }
+    }
+
+    func finishApprovedAgentClose() {
+        isLeaving = true
+    }
+
+    private func finishAgentCloseCheck(allowed: Bool) {
+        let check = agentCloseCheck
+        agentCloseCheck = nil
+        agentCloseVerdict = nil
+        agentCloseBarrier = nil
+        agentCloseCheckID = nil
+        check?.resume(returning: allowed)
+    }
+
     /// Asks WebKit whether the page may close now, for a close the user asked for. False means a beforeunload
     /// handler is in the way: WebKit runs the confirm panel and calls webViewDidClose if the user leaves.
     func tryClose() -> Bool {
+        guard agentCloseCheck == nil else { return false }
         // A page blocked on its dialog would never answer the close.
         dismissModalDialogs()
         // A suspended page runs no beforeunload handler, and WebKit refuses _tryClose on it.
@@ -1091,6 +1148,7 @@ final class WKWebViewTab: NSObject {
 
     /// Stop media, halt loading, detach the view and close the page through its handlers. Ends the engine for good.
     func teardown() {
+        finishAgentCloseCheck(allowed: false)
         NotificationCenter.default.post(name: .webViewTabWillTearDown, object: self)
         CosmeticStyleSheets.shared.removeSheets(of: webView)
         documentPiPCloser?()
@@ -1981,6 +2039,7 @@ extension WKWebViewTab: WKNavigationDelegate {
 
     nonisolated func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
         onMain { tab in
+            tab.closeDocumentRevision &+= 1
             CosmeticStyleSheets.shared.removeSheets(of: webView)
             // A dialog of the page that left must not cover the new one, which a process swap commits while the old
             // page still waits on it.
@@ -2008,7 +2067,6 @@ extension WKWebViewTab: WKNavigationDelegate {
             tab.isPageLost = false   // a navigation brought an off-screen lost page back on its own
             tab.subframes.removeAll()
             tab.hasDirtySubframeForm = false
-            tab.hasBeforeUnloadRegistration = false
             if tab.isFormDirty {
                 tab.isFormDirty = false
                 tab.delegate?.tab(tab, didUpdateFormDirty: false)
@@ -2447,6 +2505,13 @@ extension WKWebViewTab: WKUIDelegate {
 
     nonisolated func webViewDidClose(_ webView: WKWebView) {
         onMain { tab in
+            if tab.agentCloseCheck != nil {
+                if tab.agentCloseVerdict == nil { tab.agentCloseVerdict = true }
+                if let barrier = tab.agentCloseBarrier {
+                    tab.finishAgentCloseCheck(allowed: barrier && tab.agentCloseVerdict == true)
+                }
+                return
+            }
             tab.pageRequestedClose = true
             tab.delegate?.tabDidRequestClose(tab)
         }
@@ -2538,6 +2603,12 @@ extension WKWebViewTab: WKUIDelegate {
         completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
         onMain { tab in
+            if tab.agentCloseCheck != nil {
+                tab.agentCloseVerdict = false
+                completionHandler(false)
+                if tab.agentCloseBarrier != nil { tab.finishAgentCloseCheck(allowed: false) }
+                return
+            }
             if tab.isLeaving || tab.agentDialogHandler?("beforeunload: left the page") == true { return completionHandler(true) }
             let isClosing = tab.isAskingToClose
             tab.isAskingToClose = false

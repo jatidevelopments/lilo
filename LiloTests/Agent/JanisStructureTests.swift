@@ -91,8 +91,10 @@ final class JanisStructureTests: AgentToolTestCase {
         let page = "data:text/html,<script>addEventListener('beforeunload',event=>event.preventDefault());</script>"
         let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: page)))
         let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: tab.id))
-        let observed = await pollUntil { engine.hasBeforeUnloadRegistration }
-        XCTAssertTrue(observed)
+        let activated = await pollUntil {
+            (try? await engine.wkWebView.evaluateJavaScript("document.readyState === 'complete' && location.protocol === 'data:'")) as? Bool == true
+        }
+        XCTAssertTrue(activated)
         let reply = await client.callTool("tabs_close", ["tabIds": [control.number(for: tab.id)]])
         XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "conflict")
         XCTAssertEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
