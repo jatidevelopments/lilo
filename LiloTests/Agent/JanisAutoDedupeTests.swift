@@ -34,9 +34,13 @@ final class JanisAutoDedupeTests: AgentToolTestCase {
 
     func testAutomaticDedupeKeepsDirtyDuplicate() async throws {
         let manager = try XCTUnwrap(context.spaceManager)
-        let dirty = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#dirty")))
-        _ = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#current")))
+        let server = try await TinyHTTPServer(index: "<title>Dirty fixture</title>")
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/dirty"))
+        let dirty = try XCTUnwrap(window.createTabStateFirst(url: url))
         let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: dirty.id))
+        let loaded = await pollUntil { engine.wkWebView.title == "Dirty fixture" }
+        XCTAssertTrue(loaded)
+        _ = try XCTUnwrap(window.createTabStateFirst(url: url))
         engine.isFormDirty = true
         try manager.updateSpace(id: space.id) { $0.autoDedupe = true }
         let batch = try await control.janisAutoDedupe(tabId: dirty.id, commander: window)
