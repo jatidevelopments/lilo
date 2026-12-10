@@ -208,3 +208,4 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 
 - Phase 4 R-N1 adds a native Vault note editor with separate drafts and coordinated, conflict-checked saves. Set `janisVaultRoot` to an absolute path to use a different Vault.
 - Phase 4 R-N2 adds Vault search, read and approved create or append tools with operation UUIDs for retries.
+- Phase 4 R-N3 shows matching Vault notes in Command-T and opens them directly as document tabs.

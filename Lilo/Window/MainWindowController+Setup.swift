@@ -496,6 +496,11 @@ extension MainWindowController {
             suggestionsEnabledProvider: { settingsStore.searchSuggestions },
             preconnect: { [weak self] url in self?.tabManager.activeEngineTab?.preconnect(to: url) },
             openReport: { [weak self] id in self?.openReportSearchResult(id: id) },
+            vault: { [weak self] in
+                guard let self, let id = tabManager.currentSpaceId, context.spaceManager?.space(with: id)?.isPrivate == false else { return nil }
+                return JanisNotes()
+            },
+            openNote: { [weak self] path in self?.openNote(path: path) },
             // Low Power Mode or a hot Mac: no page loads on a guess.
             preloadTopHit: { [weak self] url in
                 guard let self else { return }

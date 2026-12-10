@@ -1990,6 +1990,7 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
+		"Notes": "Notes",
 		"Create Note": "Créer une note",
 		"Append to Note": "Ajouter à la note",
 		"Read Notes": "Lire les notes",

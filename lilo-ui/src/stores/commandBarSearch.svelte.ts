@@ -49,6 +49,7 @@ export type ResultKind =
 	| "terminalTab"
 	| "closedTerminal"
 	| "archivedTab"
+	| "note"
 	| "report"
 	| "clearArchive"
 	| "showAllHistory"
@@ -71,6 +72,7 @@ type CommandSectionID =
 	| "terminals"
 	| "closedTerminals"
 	| "archived"
+	| "notes"
 	| "reports"
 	| "spaces";
 
@@ -1112,6 +1114,7 @@ interface ComputeResultsParams {
 	historyResults: CommandResult[];
 	searchSuggestions: string[];
 	searchEngine: string;
+	noteResults?: BridgeReportResult[];
 	reportResults?: BridgeReportResult[];
 	terminalCompletions?: BridgeTerminalCompletion[];
 	terminals?: BridgeTerminalSummary[];
@@ -1171,6 +1174,8 @@ export function computeResults(
 		sectionDrafts = buildEmptySections(parsed.scope, historyResults);
 	} else if (parsed.scope === "all") {
 		sectionDrafts = buildAllSections(parsed, historyResults, searchSuggestions, searchEngine, params.spaces ?? [], params.autofill ?? true);
+		addSection(sectionDrafts, "notes", t("native.Notes"), (params.noteResults ?? []).map((note) =>
+			createResult(`note:${note.id}`, "note", note.title, { id: note.id }, { subtitle: note.snippet })));
 		addSection(sectionDrafts, "reports", t("native.Reports"), (params.reportResults ?? []).map((report) =>
 			createResult(`report:${report.id}`, "report", report.title, { id: report.id }, { subtitle: report.snippet })));
 	} else {

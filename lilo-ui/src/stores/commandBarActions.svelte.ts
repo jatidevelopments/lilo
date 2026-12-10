@@ -98,6 +98,8 @@ export function executeResult(
 		terminalActions.reveal(result.payload.tabId as string);
 	} else if (result.kind === "closedTerminal") {
 		terminalActions.restoreClosed(result.payload.index as number);
+	} else if (result.kind === "note") {
+		searchActions.openNote(String(result.payload.id));
 	} else if (result.kind === "report") {
 		searchActions.openReport(String(result.payload.id));
 	} else if (result.kind === "archivedTab") {
@@ -145,6 +147,8 @@ export function executeResultInNewTab(
 		terminalActions.reveal(result.payload.tabId as string);
 	} else if (result.kind === "closedTerminal") {
 		terminalActions.restoreClosed(result.payload.index as number);
+	} else if (result.kind === "note") {
+		searchActions.openNote(String(result.payload.id));
 	} else if (result.kind === "report") {
 		searchActions.openReport(String(result.payload.id));
 	} else if (result.kind === "archivedTab") {

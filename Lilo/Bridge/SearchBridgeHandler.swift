@@ -17,7 +17,7 @@ final class SearchBridgeHandler: BridgeHandler {
 
     let handledActions: Set<String> = [
         "searchHistory",
-        "searchReports", "openReportResult",
+        "searchReports", "openReportResult", "searchNotes", "openNoteResult",
         "getRecentHistory",
         "searchSuggestions",
         "preloadTopHit",
@@ -31,6 +31,9 @@ final class SearchBridgeHandler: BridgeHandler {
     private let suggestionsEnabledProvider: () -> Bool
     private let preconnect: (URL) -> Void
     private let openReport: (String) -> Void
+    private let vault: () -> JanisNotes?
+    private let openNote: (String) -> Void
+    private var notesTask: Task<Void, Never>?
     private var reportsTask: Task<Void, Never>?
     private let preloadTopHit: (URL?) -> Void
     private var lastEnginePreconnect: (engine: String, at: Date)?
@@ -51,6 +54,8 @@ final class SearchBridgeHandler: BridgeHandler {
         suggestionsEnabledProvider: @escaping () -> Bool,
         preconnect: @escaping (URL) -> Void,
         openReport: @escaping (String) -> Void = { _ in },
+        vault: @escaping () -> JanisNotes? = { nil },
+        openNote: @escaping (String) -> Void = { _ in },
         preloadTopHit: @escaping (URL?) -> Void
     ) {
         self.historyStoreProvider = historyStoreProvider
@@ -59,6 +64,14 @@ final class SearchBridgeHandler: BridgeHandler {
         self.preconnect = preconnect
         self.preloadTopHit = preloadTopHit
         self.openReport = openReport
+        self.vault = vault
+        self.openNote = openNote
+    }
+
+    nonisolated static func noteRows(_ query: String, notes: JanisNotes) -> [[String: String]] {
+        notes.search(query, limit: 8).map { path in
+            ["id": path, "title": URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, "snippet": path]
+        }
     }
 
     func handle(message: BridgeMessage) async -> Any? {
@@ -102,6 +115,19 @@ final class SearchBridgeHandler: BridgeHandler {
                     "results": results.map { ["id": $0.family.id, "title": $0.family.current.title, "snippet": $0.snippet] }
                 ])
             }
+
+        case "searchNotes":
+            notesTask?.cancel()
+            guard let query = message.string("query"), let notes = vault() else { break }
+            notesTask = Task { [weak self] in
+                let search = Task.detached(priority: .userInitiated) { Self.noteRows(query, notes: notes) }
+                let results = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
+                guard !Task.isCancelled, self?.vault()?.root == notes.root else { return }
+                self?.bridgeRouter?.send(event: "noteResults", data: ["query": query, "results": results])
+            }
+
+        case "openNoteResult":
+            if let path = message.string("id"), vault() != nil { openNote(path) }
 
         case "openReportResult":
             if let id = message.string("id") { openReport(id) }

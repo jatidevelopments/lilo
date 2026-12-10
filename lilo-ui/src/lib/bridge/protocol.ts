@@ -830,6 +830,8 @@ export interface BridgeCommandPayloadMap {
 	getProfileStats: EmptyPayload;
 
 	searchReports: { query: string };
+	searchNotes: { query: string };
+	openNoteResult: { id: string };
 	openReportResult: { id: string };
 	searchHistory: { query: string };
 	searchSuggestions: { query: string; engine: string };
@@ -1197,6 +1199,7 @@ export interface BridgeEventPayloadMap {
 
 	/** `favicons`: stored icons by favicon key (host, with any port), each sent once per window. */
 	reportResults: { query: string; results: BridgeReportResult[] };
+	noteResults: { query: string; results: BridgeReportResult[] };
 	historyResults: { query?: string; results: BridgeHistoryResultSnapshot[]; favicons: Record<string, string> };
 	historyPage: {
 		requestId: number;
