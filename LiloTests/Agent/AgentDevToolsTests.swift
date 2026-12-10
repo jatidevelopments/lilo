@@ -169,19 +169,19 @@ final class AgentDevToolsTests: AgentToolTestCase {
         XCTAssertEqual(printsAsPrint, false)
     }
 
-    func testEmulateReachesTheNewPageAfterAProfileSwitch() async throws {
-        let tab = try await agentTab(showing: "<p>x</p>")
-        _ = await client.callTool("emulate", ["tabId": tab, "media": "print"])
-        // The web view left behind can outlive the switch, its inspector still connected.
-        let left = try engine(forTab: tab).wkWebView
-        await switchToUserProfile()
+    func testEmulateAfterProfileSwitchTargetsTheNewWorkTab() async throws {
+        let original = try await agentTab(showing: "<p>x</p>")
+        let left = try engine(forTab: original).wkWebView
+        let work = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
+        let switched = await switchToUserProfile(profile: work)
+        XCTAssertFalse(switched.isError, switched.text)
+        let tab = try await agentTab(showing: "<p>work</p>")
 
         let reply = await client.callTool("emulate", ["tabId": tab, "deviceScaleFactor": 3])
-        withExtendedLifetime(left) {}
-
         XCTAssertFalse(reply.isError, reply.text)
-        let ratio = try await js("devicePixelRatio", tab: tab) as? NSNumber
-        XCTAssertEqual(ratio, 3, "the tab's engine in the new profile is the one emulated")
+        XCTAssertFalse(left === (try engine(forTab: tab).wkWebView))
+        let ratio = try await js("devicePixelRatio", tab: tab) as? Double
+        XCTAssertEqual(ratio, 3)
     }
 
     func testEmulationStaysOffUserTabs() async throws {

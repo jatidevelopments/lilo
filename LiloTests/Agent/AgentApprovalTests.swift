@@ -496,31 +496,24 @@ final class AgentApprovalTests: AgentToolTestCase {
         XCTAssertTrue(result.text.contains("Embedded search"), result.text)
     }
 
-    func testAlwaysAllowedSitesSkipTheQuestionUntilForgotten() async throws {
+    func testAlwaysAllowedSiteDoesNotBypassTheConsequentialGate() async throws {
         let tab = try await shopTab()
         let first = Task { try await click("Place order", tab: tab) }
         control.answerConsent(try await pendingQuestion(), granted: true, alwaysAllowSite: "127.0.0.1")
         _ = try await first.value
 
-        let second = try await click("Place order", tab: tab)
-
-        XCTAssertFalse(second.isError, second.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty, "not asked again")
-        XCTAssertEqual(control.alwaysAllowedSites, ["127.0.0.1"])
-
-        context.settingsStore!.set(AgentControl.alwaysAllowedSitesKey, value: "[]")
-        let third = Task { try await click("Place order", tab: tab) }
+        let second = Task { try await click("Place order", tab: tab) }
         control.answerConsent(try await pendingQuestion(), granted: false)
-        _ = try await third.value
+        let denied = try await second.value
+        XCTAssertEqual(denied.meta["lilo/errorCode"] as? String, "needs_user")
     }
 
-    func testTurnedOffNothingIsAsked() async throws {
+    func testLegacyPreferenceDoesNotDisableTheConsequentialGate() async throws {
         context.settingsStore!.set(AgentControl.asksBeforeActionsKey, value: "false")
         let tab = try await shopTab()
-
-        let reply = try await click("Place order", tab: tab)
-
-        XCTAssertFalse(reply.isError, reply.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty)
+        let request = Task { try await click("Place order", tab: tab) }
+        control.answerConsent(try await pendingQuestion(), granted: false)
+        let reply = try await request.value
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "needs_user")
     }
 }

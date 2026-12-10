@@ -12,7 +12,10 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await client.callTool("tabs_context_mcp")
         let object = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: Any]
         let id = try XCTUnwrap((object?["tabGroupId"] as? String).flatMap(UUID.init(uuidString:)), reply.text)
-        return try XCTUnwrap(context.browserState.structuralProjection(forSpace: XCTUnwrap(agentsSpaceId))?.folders.first { $0.id == id }?.name)
+        let folders = context.spaceManager?.spaces.flatMap {
+            context.browserState.structuralProjection(forSpace: $0.id)?.folders ?? []
+        } ?? []
+        return try XCTUnwrap(folders.first { $0.id == id }?.name)
     }
 
     func testEachConversationGetsItsOwnFolder() async throws {
@@ -101,92 +104,72 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         _ = await agent.callTool("tabs_create_mcp")
 
-        let folders = context.browserState.structuralProjection(forSpace: try XCTUnwrap(agentsSpaceId))?.folders ?? []
-        XCTAssertEqual(folders.count, 1, "the last run's folder is gone")
+        let session = try XCTUnwrap(relaunched.sessions.first { $0.clientName == "Test Agent" })
+        let folders = context.browserState.structuralProjection(forSpace: try XCTUnwrap(session.isolatedSpaceId))?.folders ?? []
+        XCTAssertEqual(folders.count, 1, "the replacement connection starts with one folder")
     }
 
-    func testTheFirstAgentOfARunKeepsTheFoldersTheUserMadeOrLockedInTheAgentsSpace() async throws {
-        _ = try await newAgentTab()
-        let spaceId = try XCTUnwrap(agentsSpaceId)
-        let lockedId = try XCTUnwrap(context.browserState.structuralProjection(forSpace: spaceId)?.folders.first?.id)
-        _ = try window.applyBrowserCommand(.setFolderLock(spaceId: spaceId, folderId: lockedId, lock: FolderLock(allowsBiometrics: false)))
+
+    func testNewConnectionsDoNotCleanAnotherConnectionsFolders() async throws {
+        let own = try await newAgentTab()
+        let ownSpace = try XCTUnwrap(agentsSpaceId)
         let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
         _ = await other.initialize(name: "Codex")
         _ = await other.callTool("tabs_create_mcp")
-        let userFolder = TabFolder(spaceId: spaceId, name: "Mine")
-        _ = try window.applyBrowserCommand(.createFolder(spaceId: spaceId, folder: userFolder, section: .unpinned))
-        control.cleanedAgentsSpaceIds = []
-        let next = try AgentTestClient(path: socketURL)
-        _ = await next.initialize(name: "Gemini")
-
-        _ = await next.callTool("tabs_create_mcp")
-
-        let left = Set(context.browserState.structuralProjection(forSpace: spaceId)?.folders.map(\.id) ?? [])
-        XCTAssertTrue(left.contains(userFolder.id), "a folder the user made stays")
-        XCTAssertTrue(left.contains(lockedId), "a locked folder stays")
-        XCTAssertEqual(left.count, 3, "the other past agent folder goes, the new agent's comes")
+        XCTAssertTrue(isOpen(try tabId(of: own), in: ownSpace))
+        let theirSession = try XCTUnwrap(control.sessions.first { $0.clientName == "Codex" })
+        XCTAssertNotEqual(theirSession.isolatedSpaceId, ownSpace)
     }
 
-    func testResetWipesTheAgentsProfileAndNeverTheUsers() async throws {
-        let server = try await TinyHTTPServer(index: "<!doctype html><p>site</p>")
-        let site = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/"))
-        let userTab = try XCTUnwrap(window.createTabStateFirst(url: site, activate: false))
-        let userEngine = try XCTUnwrap(window.tabManager.engineTab(for: userTab.id))
-        await pollUntil(timeout: 5) { !userEngine.isLoading && userEngine.currentURL != nil }
-        _ = try await userEngine.wkWebView.evaluateJavaScript("localStorage.setItem('mine', 'keep'); 1")
+
+    func testResetDropsOnlyTheCallersDisposableSpace() async throws {
         let number = try await newAgentTab()
-        _ = await client.callTool("navigate", ["tabId": number, "url": site.absoluteString])
-        _ = await client.callTool("javascript_tool", ["tabId": number, "action": "javascript_exec", "text": "localStorage.setItem('agent', 'x')"])
-        let agentStore = context.profileManager!.dataStore(for: try control.agentsProfileId()).backingStore
-        // The page's write reaches the store on its own: one still on its way would land after the wipe.
-        let written = await pollUntil { await !agentStore.dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage]).isEmpty }
-        XCTAssertTrue(written)
-
-        let reply = await client.callTool("reset_profile")
-
-        XCTAssertFalse(reply.isError, reply.text)
-        // The reset reloads the agent's tab, which fills the caches again.
-        let left = await agentStore.dataRecords(
-            ofTypes: WKWebsiteDataStore.testDataTypes.subtracting([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])
-        )
-        let userRecords = await context.profileManager!.dataStore(for: space.profileId).backingStore.dataRecords(ofTypes: WKWebsiteDataStore.testDataTypes)
-        XCTAssertEqual(left.map(\.displayName), [])
-        XCTAssertFalse(userRecords.isEmpty, "the user's profile is never reset")
-    }
-
-    func testResetWaitsForOtherAgentsInTheAgentsProfile() async throws {
+        let own = try XCTUnwrap(agentsSpaceId)
         let other = try AgentTestClient(path: socketURL)
-        _ = await other.initialize(name: "Codex")
-        _ = await other.callTool("tabs_create_mcp")
-
-        let reset = await client.callTool("reset_profile")
-
-        XCTAssertTrue(reset.text.contains("Another agent is working"), reset.text)
-        XCTAssertTrue(reset.text.contains("Codex"), "the refusal names the folder in the way")
-        await switchToUserProfile(other)
-        let alone = await client.callTool("reset_profile")
-        XCTAssertFalse(alone.isError, "an agent in another profile holds none of it: \(alone.text)")
-    }
-
-    func testResetWaitsForTheOtherAgentToCloseItsTabs() async throws {
-        let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
         _ = await other.initialize(name: "Codex")
         let created = await other.callTool("tabs_create_mcp")
-        let otherTab = try XCTUnwrap(created.text.split(separator: " ").last.flatMap { Int($0) })
+        let otherNumber = try XCTUnwrap(created.text.split(separator: " ").last.flatMap { Int($0) })
+        let otherSpace = try XCTUnwrap(control.sessions.first { $0.clientName == "Codex" }?.isolatedSpaceId)
 
-        let reset = Task { [client] in await client!.callTool("reset_profile", ["wait": 10]) }
-        try await Task.sleep(for: .milliseconds(500))
-        _ = await other.callTool("tabs_close_mcp", ["tabId": otherTab])
-        let reply = await reset.value
+        let reset = await client.callTool("reset_profile")
+        XCTAssertFalse(reset.isError, reset.text)
+        XCTAssertNil(context.spaceManager?.space(with: own))
+        XCTAssertFalse(isOpen(try tabId(of: number), in: own))
+        XCTAssertTrue(isOpen(try tabId(of: otherNumber), in: otherSpace))
+        XCTAssertNotNil(context.spaceManager?.space(with: space.id))
+    }
 
-        XCTAssertFalse(reply.isError, reply.text)
+
+    func testIdleResetDoesNotWaitForAnActiveConnection() async throws {
+        let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
+        _ = await other.initialize(name: "Codex")
+        _ = await other.callTool("tabs_create_mcp")
+        let reset = await client.callTool("reset_profile")
+        XCTAssertFalse(reset.isError, reset.text)
+        let tabs = try await availableTabs(other)
+        XCTAssertEqual(tabs.count, 1)
+    }
+
+
+    func testResetWithLegacyWaitParameterCompletesWithOtherTabsOpen() async throws {
+        let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
+        _ = await other.initialize(name: "Codex")
+        _ = await other.callTool("tabs_create_mcp")
+        let reset = await client.callTool("reset_profile", ["wait": 10])
+        XCTAssertFalse(reset.isError, reset.text)
+        let tabs = try await availableTabs(other)
+        XCTAssertEqual(tabs.count, 1)
     }
 
     func testAnAgentWhoseFolderTheUserDeletedDoesNotHoldTheProfile() async throws {
         let other = try AgentTestClient(path: socketURL)
         _ = await other.initialize(name: "Codex")
         _ = await other.callTool("tabs_create_mcp")
-        let spaceId = try XCTUnwrap(agentsSpaceId)
+        let spaceId = try XCTUnwrap(control.sessions.first { $0.clientName == "Codex" }?.isolatedSpaceId)
         for folder in context.browserState.structuralProjection(forSpace: spaceId)?.folders ?? [] {
             _ = try window.applyBrowserCommand(.deleteFolderWithTabs(spaceId: spaceId, folderId: folder.id))
         }
@@ -197,35 +180,29 @@ final class AgentFoldersTests: AgentToolTestCase {
     }
 
     func testTheFirstAgentOfARunClosesBlankTabsLeftInTheAgentsSpace() async throws {
-        _ = try await newAgentTab()
-        let spaceId = try XCTUnwrap(agentsSpaceId)
+        let spaceId = try control.agentSpace(in: control.agentsProfileId()).space.id
         let blank = Tab(spaceId: spaceId)
         _ = try window.applyBrowserCommand(.createTab(spaceId: spaceId, tab: blank, activate: false))
         control.cleanedAgentsSpaceIds = []
 
-        _ = await client.callTool("tabs_context_mcp")
+        _ = try control.agentSpace(in: control.agentsProfileId())
 
         XCTAssertFalse(isOpen(blank.id, in: spaceId))
     }
 
-    func testThePastFolderTheFirstAgentOfARunDeletesLeavesTheWindowShowingIt() async throws {
-        let past = try await newAgentTab()
-        let spaceId = try XCTUnwrap(agentsSpaceId)
-        let engine = try engine(forTab: past)
-        let pastId = try tabId(of: past)
-        window.switchToSpace(spaceId)
-        window.activateTabStateFirst(id: pastId)
-        XCTAssertTrue(window.contentContainerView.subviews.last === engine.view)
+    func testLegacyCleanupPreservesUserFolders() throws {
+        let profile = try control.agentsProfileId()
+        let legacy = try control.agentSpace(in: profile).space
+        let past = TabFolder(spaceId: legacy.id, name: "Past", isAgentOwned: true)
+        let user = TabFolder(spaceId: legacy.id, name: "User")
+        _ = try window.applyBrowserCommand(.createFolder(spaceId: legacy.id, folder: past, section: .unpinned))
+        _ = try window.applyBrowserCommand(.createFolder(spaceId: legacy.id, folder: user, section: .unpinned))
         control.cleanedAgentsSpaceIds = []
-        let next = try AgentTestClient(path: socketURL)
-        _ = await next.initialize(name: "Codex")
 
-        _ = await next.callTool("tabs_create_mcp")
+        _ = try control.agentSpace(in: profile)
 
-        XCTAssertFalse(isOpen(pastId, in: spaceId))
-        XCTAssertNotEqual(window.tabManager.activeTabId, pastId)
-        let gone = await pollUntil(timeout: 2) { engine.view.superview == nil }
-        XCTAssertTrue(gone, "the deleted tab's page leaves the window that showed it")
+        let remaining = context.browserState.structuralProjection(forSpace: legacy.id)?.folders.map(\.id)
+        XCTAssertEqual(remaining, [user.id])
     }
 
     func testAnIdleAgentDoesNotHoldTheProfile() async throws {
@@ -244,7 +221,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await client.callTool("reset_profile")
 
         XCTAssertTrue(reply.isError)
-        XCTAssertTrue(reply.text.contains("never reset"), reply.text)
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "unsupported")
     }
 
     func testTabsCreatedInBackground() async throws {
@@ -265,10 +242,11 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await client.callTool("navigate", ["tabId": number, "url": "about:blank"])
 
         XCTAssertTrue(reply.isError)
-        XCTAssertTrue(reply.text.contains("not found"), reply.text)
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "not_found")
     }
 
     func testHandedTabJoinsFolder() async throws {
+        await switchToUserProfile()
         _ = try await newAgentTab()
         let agentsSpace = try XCTUnwrap(agentsSpaceId)
         let folderId = try XCTUnwrap(control.agentFolder(for: XCTUnwrap(control.sessions.first), create: false).folderId)
@@ -316,23 +294,22 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertNil(engine.view.superview)
     }
 
-    func testTabMovedOutOfFolderIsNoLongerVisibleAndShowsItsOwnDialogs() async throws {
+    func testDisposableTabMovedOutOfFolderRemainsOwnedByConnection() async throws {
         let number = try await newAgentTab()
         let engine = try engine(forTab: number)
         _ = try window.applyBrowserCommand(.moveSidebarItem(
             spaceId: try XCTUnwrap(agentsSpaceId), kind: .tab, itemId: try tabId(of: number), parentFolderId: nil, section: .unpinned, insert: .index(0)
         ))
 
-        XCTAssertNil(engine.agentDialogHandler, "a tab no agent drives answers no dialog by itself")
-        XCTAssertFalse(engine.isAgentControlled)
+        XCTAssertNotNil(engine.agentDialogHandler)
+        XCTAssertTrue(engine.isAgentControlled)
         let tabs = try await availableTabs()
-        XCTAssertTrue(tabs.isEmpty)
+        XCTAssertEqual(tabs.first?["tabId"] as? Int, number)
     }
 
     func testAFolderTheUserMovesToTheirSpaceFillsTheWindowAgainWithoutAnAgentCall() async throws {
-        let number = try await newAgentTab()
         await switchToUserProfile()
-        _ = await client.callTool("resize_window", ["tabId": number, "width": 2000, "height": 400])
+        let number = try await newAgentTab()
         let engine = try engine(forTab: number)
         let agentsSpace = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tabId(of: number)))
         let folderId = try XCTUnwrap(control.agentFolder(for: XCTUnwrap(control.sessions.first), create: false).folderId)
@@ -537,7 +514,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertTrue(window.contentContainerView.subviews.last === shown, "the other agent tab stays rendered, under it")
     }
 
-    func testABridgeThatReconnectsKeepsItsTabsAndTheirSettings() async throws {
+    func testABridgeThatReconnectsStartsWithNoDisposableTabs() async throws {
         AgentControl.reconnectGrace = .seconds(10)
         let number = try await newAgentTab()
         _ = await client.callTool("resize_window", ["tabId": number, "width": 500, "height": 400])
@@ -548,13 +525,14 @@ final class AgentFoldersTests: AgentToolTestCase {
         defer { again.close() }
         _ = await again.initialize(name: "Test Agent")
 
-        let tabs = try await availableTabs(again)
-        XCTAssertEqual(tabs.map { $0["tabId"] as? Int }, [number])
-        XCTAssertEqual(try engine(forTab: number).agentViewport, NSSize(width: 500, height: 400))
+        let reply = await again.callTool("tabs_context_mcp")
+        XCTAssertTrue(reply.text.contains("No tab group exists yet"), reply.text)
+        let closed = await again.callTool("get_page_text", ["tabId": number])
+        XCTAssertEqual(closed.meta["lilo/errorCode"] as? String, "not_found")
         XCTAssertEqual(control.sessions.count, 1, "the dropped session gave way to the new one")
     }
 
-    func testAnAgentRelaunchedThroughANewLauncherKeepsItsTabs() async throws {
+    func testAnAgentRelaunchedThroughANewLauncherStartsWithNoDisposableTabs() async throws {
         AgentControl.reconnectGrace = .seconds(10)
         let number = try await newAgentTab()
         let dropped = try XCTUnwrap(control.sessions.first)
@@ -568,8 +546,10 @@ final class AgentFoldersTests: AgentToolTestCase {
         defer { again.close() }
         _ = await again.initialize(name: "Test Agent")
 
-        let tabs = try await availableTabs(again)
-        XCTAssertEqual(tabs.map { $0["tabId"] as? Int }, [number])
+        let reply = await again.callTool("tabs_context_mcp")
+        XCTAssertTrue(reply.text.contains("No tab group exists yet"), reply.text)
+        let closed = await again.callTool("get_page_text", ["tabId": number])
+        XCTAssertEqual(closed.meta["lilo/errorCode"] as? String, "not_found")
         XCTAssertEqual(control.sessions.count, 1, "the dropped session gave way to the new one")
     }
 
@@ -590,7 +570,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertTrue(context.text.contains("No tab group exists yet"), context.text)
     }
 
-    func testAgentConnectingAgainBeforeItsOldConnectionClosesKeepsItsTabs() async throws {
+    func testAgentConnectingAgainBeforeItsOldConnectionClosesStartsWithNoDisposableTabs() async throws {
         AgentControl.reconnectGrace = .seconds(10)
         let number = try await newAgentTab()
         let again = try AgentTestClient(path: socketURL)
@@ -600,8 +580,10 @@ final class AgentFoldersTests: AgentToolTestCase {
         client.close()
         await pollUntil(timeout: 5) { self.control.sessions.count == 1 }
 
-        let tabs = try await availableTabs(again)
-        XCTAssertEqual(tabs.map { $0["tabId"] as? Int }, [number])
+        let reply = await again.callTool("tabs_context_mcp")
+        XCTAssertTrue(reply.text.contains("No tab group exists yet"), reply.text)
+        let closed = await again.callTool("get_page_text", ["tabId": number])
+        XCTAssertEqual(closed.meta["lilo/errorCode"] as? String, "not_found")
     }
 
     func testTabClosedWithItsConversationSaysWhy() async throws {
@@ -615,7 +597,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await again.callTool("navigate", ["tabId": number, "url": "about:blank"])
 
         XCTAssertTrue(reply.isError)
-        XCTAssertTrue(reply.text.contains("closed with the conversation"), reply.text)
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "not_found")
     }
 
     func testTwoAgentsWorkInDifferentProfilesAtOnce() async throws {
@@ -631,15 +613,19 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertEqual(mineSpace.profileId, try control.agentsProfileId())
         XCTAssertEqual(theirSpace.profileId, space.profileId)
         XCTAssertNotEqual(theirSpace.id, space.id, "never in the user's own space")
-        XCTAssertEqual(Set(context.settingsStore!.agentsSpaceIds), [mineSpace.id, theirSpace.id])
+        XCTAssertTrue(mineSpace.isPrivate)
+        XCTAssertTrue(context.settingsStore!.agentsSpaceIds.contains(theirSpace.id))
         let text = await client.callTool("get_page_text", ["tabId": mine])
         XCTAssertFalse(text.isError, "the other agent's switch left this one alone: \(text.text)")
         XCTAssertTrue(text.text.contains("Mine"), text.text)
     }
 
-    func testSwitchingProfileMovesOnlyTheCallersFolder() async throws {
+
+    func testSwitchingProfileLeavesBothDisposableTabsInPlace() async throws {
         let mine = try await agentTab(showing: "<title>Mine</title>")
+        let oldSpace = try XCTUnwrap(agentsSpaceId)
         let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
         _ = await other.initialize(name: "Codex")
         let created = await other.callTool("tabs_create_mcp")
         let theirs = try XCTUnwrap(created.text.split(separator: " ").last.flatMap { Int($0) })
@@ -648,25 +634,22 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await switchToUserProfile()
 
         XCTAssertFalse(reply.isError, reply.text)
-        let moved = try XCTUnwrap(context.browserState.owningSpaceId(forTab: try tabId(of: mine)).flatMap(context.spaceManager!.space(with:)))
-        XCTAssertEqual(moved.profileId, space.profileId)
-        XCTAssertEqual(context.browserState.owningSpaceId(forTab: try tabId(of: theirs)), agentsSpaceId, "the other agent's tab stays")
-        XCTAssertTrue(try engine(forTab: theirs) === theirEngine, "and keeps its page")
-        let text = await client.callTool("get_page_text", ["tabId": mine])
-        XCTAssertFalse(text.isError, "the tab came back in the new profile: \(text.text)")
-        let theirText = await other.callTool("get_page_text", ["tabId": theirs])
-        XCTAssertFalse(theirText.isError, theirText.text)
+        XCTAssertEqual(context.browserState.owningSpaceId(forTab: try tabId(of: mine)), oldSpace)
+        XCTAssertTrue(try engine(forTab: theirs) === theirEngine)
+        let new = try await newAgentTab()
+        let newSpace = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tabId(of: new)))
+        XCTAssertEqual(context.spaceManager?.space(with: newSpace)?.profileId, space.profileId)
     }
 
     func testDeletingAProfileSendsItsAgentsBackToTheAgentsProfile() async throws {
-        let number = try await newAgentTab()
         await switchToUserProfile()
+        let number = try await newAgentTab()
         let userAgentsSpace = try XCTUnwrap(context.browserState.owningSpaceId(forTab: try tabId(of: number)))
 
         try control.returnAgents(from: try XCTUnwrap(context.spaceManager!.space(with: userAgentsSpace)))
 
         XCTAssertNil(context.spaceManager!.space(with: userAgentsSpace))
-        XCTAssertEqual(context.browserState.owningSpaceId(forTab: try tabId(of: number)), agentsSpaceId)
+        XCTAssertNotEqual(context.browserState.owningSpaceId(forTab: try tabId(of: number)), userAgentsSpace)
         let list = await client.callTool("list_profiles")
         let profiles = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(list.text.utf8)) as? [[String: Any]])
         XCTAssertEqual(profiles.first { $0["current"] as? Bool == true }?["ephemeral"] as? Bool, true)
@@ -706,7 +689,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertEqual(user["current"] as? Bool, false)
     }
 
-    func testSwitchingToAUserProfileAsksOnceThenMovesTheTabs() async throws {
+    func testSwitchingToAUserProfileAsksOnceAndSelectsNewTabs() async throws {
         let number = try await agentTab(showing: "<title>Moved</title>")
         let userProfile = try XCTUnwrap(context.profileManager!.profiles.first { $0.id == space.profileId })
 
@@ -716,10 +699,11 @@ final class AgentFoldersTests: AgentToolTestCase {
         let reply = await switching.value
 
         XCTAssertFalse(reply.isError, reply.text)
-        let moved = context.browserState.owningSpaceId(forTab: try tabId(of: number)).flatMap(context.spaceManager!.space(with:))
-        XCTAssertEqual(moved?.profileId, userProfile.id)
-        let text = await client.callTool("get_page_text", ["tabId": number])
-        XCTAssertFalse(text.isError, "the tab came back in the new profile: \(text.text)")
+        let original = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tabId(of: number)))
+        XCTAssertEqual(context.spaceManager?.space(with: original)?.profileId, try control.agentsProfileId())
+        let newTab = try await newAgentTab()
+        let selected = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tabId(of: newTab)))
+        XCTAssertEqual(context.spaceManager?.space(with: selected)?.profileId, userProfile.id)
 
         _ = await client.callTool("switch_profile", ["profile": "Agents"])
         let again = await client.callTool("switch_profile", ["profile": userProfile.name])
@@ -727,38 +711,21 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertTrue(control.pendingConsentAnswers.isEmpty, "asked once per profile")
     }
 
-    func testLastAgentLeavingWipesTheAgentsProfile() async throws {
-        let server = try await TinyHTTPServer(index: "<!doctype html><p>site</p>")
-        let number = try await newAgentTab()
-        _ = await client.callTool("navigate", ["tabId": number, "url": "127.0.0.1:\(server.port)/"])
-        _ = await client.callTool("javascript_tool", ["tabId": number, "action": "javascript_exec", "text": "localStorage.setItem('left', 'behind'); document.cookie = 'k=v; max-age=3600'"])
-        let store = context.profileManager!.dataStore(for: try control.agentsProfileId())
-        // The page's writes reach the store on their own time: a write landing after the wipe would outlive it.
-        let written = await pollUntil(timeout: 10) {
-            let types = await store.backingStore.dataRecords(ofTypes: WKWebsiteDataStore.testDataTypes).reduce(into: Set<String>()) { $0.formUnion($1.dataTypes) }
-            return types.isSuperset(of: [WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeCookies])
-        }
-        XCTAssertTrue(written)
-        let idle = try AgentTestClient(path: socketURL)
-        _ = await idle.initialize(name: "Codex")
-
-        client.close()
-
-        // WebKit takes up to 9 s to remove a profile's data on a loaded runner.
-        var left: [WKWebsiteDataRecord] = []
-        let wiped = await pollUntil {
-            left = await store.backingStore.dataRecords(ofTypes: WKWebsiteDataStore.testDataTypes)
-            return left.isEmpty
-        }
-        XCTAssertTrue(wiped, "nothing an agent left reaches the next one: \(left.map { "\($0.displayName) \($0.dataTypes.sorted())" })")
+    func testLastAgentLeavingDropsItsDisposableSpace() async throws {
+        _ = try await newAgentTab()
+        let id = try XCTUnwrap(agentsSpaceId)
+        try await disconnect()
+        XCTAssertNil(context.spaceManager?.space(with: id))
     }
 
     func testTheWipeLeavesAUserProfilesAgentsSpaceAlone() async throws {
         let server = try await TinyHTTPServer(index: "<!doctype html><p>site</p>")
-        let number = try await newAgentTab()
         await switchToUserProfile()
-        _ = await client.callTool("navigate", ["tabId": number, "url": "127.0.0.1:\(server.port)/"])
-        _ = await client.callTool("javascript_tool", ["tabId": number, "action": "javascript_exec", "text": "localStorage.setItem('mine', 'keep')"])
+        let number = try await newAgentTab()
+        let engine = try engine(forTab: number)
+        engine.loadURL(try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
+        await pollUntil { !engine.isLoading }
+        _ = try await js("localStorage.setItem('mine', 'keep'); 1", tab: number)
         let userStore = context.profileManager!.dataStore(for: space.profileId).backingStore
         let written = await pollUntil { await !userStore.dataRecords(ofTypes: [WKWebsiteDataTypeLocalStorage]).isEmpty }
         XCTAssertTrue(written)
@@ -783,7 +750,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertEqual(session.activeCalls, 0)
     }
 
-    func testIsolatedTabsShareNoCookieAndLeaveWithTheAgent() async throws {
+    func testDisposableTabsShareCookiesWithinOneConnectionAndLeaveWithIt() async throws {
         let server = try await TinyHTTPServer(index: "<!doctype html><p>site</p>")
         let url = "127.0.0.1:\(server.port)/"
         let normal = try await newAgentTab()
@@ -800,14 +767,14 @@ final class AgentFoldersTests: AgentToolTestCase {
         client.close()
         await pollUntil(timeout: 5) { self.context.spaceManager!.space(with: isolatedSpace.id) == nil }
 
-        XCTAssertEqual(cookie.text, #""""#)
+        XCTAssertTrue(cookie.text.contains("who=agent"), cookie.text)
         XCTAssertTrue(isPrivate)
         XCTAssertEqual(listed.first { $0["tabId"] as? Int == isolated }?["isolated"] as? Bool, true)
         XCTAssertNil(listed.first { $0["tabId"] as? Int == normal }?["isolated"])
         XCTAssertNil(context.spaceManager!.space(with: isolatedSpace.id), "the private space goes with the agent")
     }
 
-    func testClosingTheLastIsolatedTabDropsItsSpace() async throws {
+    func testClosingTheLastIsolatedTabKeepsTheConnectionsStore() async throws {
         let first = await client.callTool("tabs_create_mcp", ["isolated": true])
         let second = await client.callTool("tabs_create_mcp", ["isolated": true])
         let tabIds = try [first, second].map { try XCTUnwrap($0.text.split(separator: " ").last.flatMap { Int($0) }, $0.text) }
@@ -820,7 +787,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
         XCTAssertFalse(closed.isError, closed.text)
         XCTAssertTrue(keptWithATab, "the space stays while one of its tabs is open")
-        XCTAssertNil(context.spaceManager!.space(with: isolatedSpace.id), "an empty private space goes at once")
+        XCTAssertNotNil(context.spaceManager!.space(with: isolatedSpace.id), "the store belongs to the connection")
     }
 
     func testAgentLeavingGivesSleepBack() async throws {
@@ -835,7 +802,7 @@ final class AgentFoldersTests: AgentToolTestCase {
 
     func testAgentsSpaceStaysLastAfterANewSpace() async throws {
         _ = try await newAgentTab()
-        let id = try XCTUnwrap(agentsSpaceId)
+        let id = try control.agentSpace(in: control.agentsProfileId()).space.id
 
         _ = try context.spaceManager!.createSpace(name: "Later", profileId: space.profileId)
         let other = try XCTUnwrap(context.spaceManager!.spaces.first { $0.id != id && !$0.isPrivate })
@@ -864,14 +831,14 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertTrue(context.browserState.structuralProjection(forSpace: spaceId)?.folders.isEmpty ?? true)
     }
 
-    func testAgentLeavingKeepsTheTabsTheUserWatches() async throws {
+    func testAgentLeavingDropsDisposableTabsEvenWhenShown() async throws {
         let id = try tabId(of: try await newAgentTab())
         let spaceId = try XCTUnwrap(agentsSpaceId)
         window.switchToSpace(spaceId)
 
         try await disconnect()
 
-        XCTAssertTrue(isOpen(id, in: spaceId))
+        XCTAssertFalse(isOpen(id, in: spaceId))
     }
 
     func testClosingTheLastAgentTabLeavesTheAgentsSpace() async throws {
@@ -884,7 +851,7 @@ final class AgentFoldersTests: AgentToolTestCase {
         XCTAssertFalse(isOpen(id, in: spaceId))
         XCTAssertFalse(context.browserState.structuralProjection(forSpace: spaceId)?.tabs.contains { !$0.isClosed } ?? false, "no blank tab left behind")
         XCTAssertNotEqual(window.tabManager.currentSpaceId, spaceId)
-        XCTAssertNotNil(context.spaceManager!.space(with: spaceId), "hidden, not deleted: it keeps its profile")
+        XCTAssertNotNil(context.spaceManager!.space(with: spaceId), "the connection still owns its store")
     }
 
     func testFaviconLoadedWhileTheSpaceIsHiddenShowsOnceTheWindowShowsIt() async throws {

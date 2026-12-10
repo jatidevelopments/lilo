@@ -112,33 +112,16 @@ final class AgentClientPermissionsTests: AgentToolTestCase {
         control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: granted)
     }
 
-    func testEverywhereSendsUnaskedButItsPeersAreAsked() async throws {
-        control.setClientPermission("Test Agent", AgentClientPermission(act: .always))
-        let tab = try await shopTab()
-
-        let reply = await click("Send", tab: tab)
-
-        XCTAssertFalse(reply.isError, reply.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty, "not asked")
-
-        let peer = try AgentTestClient(path: socketURL)
-        _ = await peer.initialize(name: "Codex")
-        let otherTab = try await shopTab(peer)
-        let other = Task { await click("Send", tab: otherTab, as: peer) }
-        try await answerQuestion(false)
-        let refused = await other.value
-        XCTAssertTrue(refused.text.hasPrefix("[needs_user]"), refused.text)
-    }
-
-    func testAChosenSiteSkipsTheQuestionForThatAgentOnly() async throws {
-        control.setClientPermission("Test Agent", AgentClientPermission(act: .sites, sites: ["127.0.0.1"]))
-        let tab = try await shopTab()
-
-        let reply = await click("Send", tab: tab)
-
-        XCTAssertFalse(reply.isError, reply.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty)
-        XCTAssertTrue(control.alwaysAllowedSites.isEmpty, "the grant is the agent's, not everyone's")
+    func testLegacyClientRulesDoNotBypassTheConsequentialGate() async throws {
+        for permission in [AgentClientPermission(act: .always), AgentClientPermission(act: .sites, sites: ["127.0.0.1"])] {
+            control.setClientPermission("Test Agent", permission)
+            let tab = try await shopTab()
+            let pending = Task { await click("Send", tab: tab) }
+            try await answerQuestion(false)
+            let reply = await pending.value
+            XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "needs_user")
+            XCTAssertEqual(reply.meta["lilo/consent"] as? String, "denied")
+        }
     }
 
     /// Buttons too, not only forms: an order or a delete button asks as a sign-in form or a post to another origin does.
@@ -155,16 +138,16 @@ final class AgentClientPermissionsTests: AgentToolTestCase {
         }
     }
 
-    func testAnAppsChoiceCoversTheAgentsItConnectsAs() async throws {
+    func testAppPermissionDoesNotBypassTheGateAndRevocationClearsIt() async throws {
         control.setClientPermission("claudeCode", AgentClientPermission(act: .always))
         let claude = try AgentTestClient(path: socketURL)
         _ = await claude.initialize(name: "claude-code")
         let tab = try await shopTab(claude)
 
-        let reply = await click("Send", tab: tab, as: claude)
-
-        XCTAssertFalse(reply.isError, reply.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty)
+        let pending = Task { await click("Send", tab: tab, as: claude) }
+        try await answerQuestion(false)
+        let reply = await pending.value
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "needs_user")
 
         control.revoke("claude-code")
         XCTAssertNil(control.clientPermissions["claudeCode"], "revoking the agent forgets its app's choice")

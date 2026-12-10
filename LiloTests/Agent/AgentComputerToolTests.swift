@@ -457,7 +457,7 @@ final class AgentComputerToolTests: AgentToolTestCase {
                 ? ("200 OK", ["Content-Type: text/html"], Data("""
                     <!doctype html><body style="margin:0"><script>window.done = []</script>
                     <button style="position:absolute;left:20px;top:20px;width:200px;height:60px"
-                      onclick="fetch('/post', { method: 'POST' }).then(() => done.push('post'))">Post</button>
+                      onclick="fetch('/post', { method: 'POST' }).then(() => done.push('post'))">Start</button>
                     <button style="position:absolute;left:20px;top:120px;width:200px;height:60px"
                       onclick="fetch('/stall', { method: 'POST' })">Stall</button></body>
                     """.utf8))
@@ -465,7 +465,6 @@ final class AgentComputerToolTests: AgentToolTestCase {
         }
         let tab = try await newAgentTab()
         _ = await client.callTool("navigate", ["tabId": tab, "url": "http://127.0.0.1:\(server.port)/"])
-        context.settingsStore!.set(AgentControl.asksBeforeActionsKey, value: "false")
         let wait = AgentInteractionTools.requestWait
         defer { AgentInteractionTools.requestWait = wait }
         AgentInteractionTools.requestWait = .seconds(2)

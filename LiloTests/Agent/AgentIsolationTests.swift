@@ -34,21 +34,14 @@ final class AgentIsolationTests: AgentToolTestCase {
         XCTAssertFalse(listed.contains { $0["tabId"] as? Int == number }, "tabs_context leaves it out")
     }
 
-    func testAPrivateTabMovedIntoTheAgentsFolderStaysOffLimits() async throws {
+    func testAnotherConnectionsDisposableTabStaysOffLimitsInWholeBrowserMode() async throws {
         let agentTab = try await newAgentTab()
-        let (tab, number) = try await privateTab(showing: "private-marker")
-        let privateSpaceId = try XCTUnwrap(context.browserState.owningSpaceId(forTab: tab.id))
-        let agentsSpace = try XCTUnwrap(agentsSpaceId)
-        let folderId = try XCTUnwrap(control.sessions.first { $0.isAuthorized }?.folders.values.first)
-        _ = try window.applyBrowserCommand(.moveTabToSpace(tabId: tab.id, sourceSpaceId: privateSpaceId, targetSpaceId: agentsSpace, allowsPinnedTabs: false))
-        _ = try window.applyBrowserCommand(.moveSidebarItem(
-            spaceId: agentsSpace, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: .unpinned, insert: .index(1)
-        ))
+        let other = try AgentTestClient(path: socketURL)
+        defer { other.close() }
+        _ = await other.initialize(name: "Codex")
+        let reply = await other.callTool("get_page_text", ["tabId": agentTab])
 
-        let reply = await client.callTool("get_page_text", ["tabId": number])
-
-        XCTAssertTrue(reply.text.contains("is a private tab"), reply.text)
-        XCTAssertFalse(reply.text.contains("private-marker"), reply.text)
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "not_found")
         let own = await client.callTool("get_page_text", ["tabId": agentTab])
         XCTAssertFalse(own.isError, own.text)
     }
@@ -88,7 +81,6 @@ final class AgentIsolationTests: AgentToolTestCase {
             XCTAssertTrue(text.contains("page /agent\(index)-2"), "agent \(index) sees its own last page: \(text)")
             XCTAssertEqual(count, 1, "agent \(index) sees its own tab only")
         }
-        let folders = context.browserState.structuralProjection(forSpace: try XCTUnwrap(agentsSpaceId))?.folders ?? []
-        XCTAssertEqual(folders.count, 8, "one group each")
+        XCTAssertEqual(Set(control.sessions.compactMap(\.isolatedSpaceId)).count, 8, "one store per connection")
     }
 }

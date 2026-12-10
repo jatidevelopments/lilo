@@ -57,3 +57,56 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 Upstream-Befund: `agentsProfileId()` legte ein persistentes Agentenprofil an. `wipeAgentsProfile()` leerte dessen WebKit-Speicher und Verlauf beim Aktivieren und nach der letzten Nutzung. `agentSpace(in:)` teilte einen Agents-Space je Profil über Aufgabenordner. Die schon vorhandene Option `isolatedSpace(for:create:)` verwendete dagegen einen nicht persistierten Space mit In-Memory-WebKit-Speicher. Phase 1 nutzt diesen Pfad für Standard-Agententabs.
 
 Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte Frames, private Eingaben über Formularfelder, Referenzklick und dokumentgebundenes JavaScript. Werkzeuge ohne sichere Dokumentbindung werden im persönlichen Profil nach der Freigabe abgewiesen. Automatisches Erkennen einer abgelaufenen Arbeitsanmeldung fehlt. Neustart-Persistenz, alle Bestands-XCTest-Klassen, reale MCP-Nutzung und Latenzbudget bleiben für Claudes Prüflauf offen.
+
+## Phase 1, Nachprüfung
+
+- Erkannte Folgen in Privat liefern `needs_user` mit manuellem nächsten Schritt. Der Klassifikator läuft vor der R3-Frage und bei dokumentgebundenen DOM-Eingaben erneut vor dem Zugriff.
+- R2 merkt Freigaben pro Verbindung und Origin. Ablehnung, Trennung und Stopp entwerten sie. R3 bleibt eine Freigabe je Aktion.
+- Werkzeugfehler geben den nächsten Schritt ausschließlich in `lilo/nextStep` aus. Batch und Run geben den nächsten Schritt des fehlgeschlagenen Werkzeugs weiter.
+- Die Vorbereitung von Arbeit und das Umbenennen von Default protokollieren Startfehler. Ein nicht verfügbares Arbeitsprofil liefert bei der Auswahl `unsupported`.
+- R-B2 F1 bleibt Teil des Agentenablaufs gemäß aktualisierter Spec. Lilo öffnet dafür keinen Login-Tab.
+- Neue Regressionen decken Wechsel von Dokument, Frame und Space, Privat-Sperre, R2-Freigaben, HttpOnly-Routen samt HAR und Wiederöffnung des Arbeits-Datenspeichers ab.
+
+### Angepasste Bestandstests
+
+- `AgentToolTestCase`: Der Space kommt aus der Verbindung. Die Fixture kann Privat oder Arbeit für neue Tabs auswählen.
+- `AgentFoldersTests.folderName`: Ordner mehrerer Verbindungen werden in ihren jeweiligen Spaces gesucht.
+- `AgentFoldersTests.testAgentsSpaceStartsCleanEachRun`: Die neue Verbindung baut einen eigenen Space auf.
+- `AgentFoldersTests.testNewConnectionsDoNotCleanAnotherConnectionsFolders`: Eine weitere Verbindung darf aktive Wegwerf-Ordner nicht bereinigen.
+- `AgentFoldersTests.testResetDropsOnlyTheCallersDisposableSpace`: Ein Reset berührt weder Privat noch andere Wegwerf-Spaces.
+- `AgentFoldersTests.testIdleResetDoesNotWaitForAnActiveConnection`: Ein aktiver Nachbar blockiert den Reset nicht.
+- `AgentFoldersTests.testResetWithLegacyWaitParameterCompletesWithOtherTabsOpen`: Der alte Warteparameter beeinflusst fremde Tabs nicht.
+- `AgentFoldersTests.testAnAgentWhoseFolderTheUserDeletedDoesNotHoldTheProfile`: Die Fixture löscht den Ordner im Space des anderen Agenten.
+- `AgentFoldersTests.testTheFirstAgentOfARunClosesBlankTabsLeftInTheAgentsSpace`: Altbestand wird in einem expliziten Legacy-Space angelegt.
+- `AgentFoldersTests.testLegacyCleanupPreservesUserFolders`: Die Legacy-Bereinigung unterscheidet weiterhin Nutzer- und Agentenordner.
+- `AgentFoldersTests.testResetRefusedInAUserProfile`: Der Fehlervertrag wird über `unsupported` geprüft.
+- `AgentFoldersTests.testClosedTabReportsNotFound`: Der Fehlervertrag wird über `not_found` geprüft.
+- `AgentFoldersTests.testHandedTabJoinsFolder`: Die Übergabe findet im selben Profil statt.
+- `AgentFoldersTests.testDisposableTabMovedOutOfFolderRemainsOwnedByConnection`: Die Verbindung besitzt ihren gesamten Wegwerf-Space.
+- `AgentFoldersTests.testAFolderTheUserMovesToTheirSpaceFillsTheWindowAgainWithoutAnAgentCall`: Neuer Tab nach der Profilwahl, danach Verschieben im selben Profil.
+- `AgentFoldersTests.testABridgeThatReconnectsStartsWithNoDisposableTabs`: Wiederverbindung bekommt keine alten Tabs oder Viewports.
+- `AgentFoldersTests.testAnAgentRelaunchedThroughANewLauncherStartsWithNoDisposableTabs`: Gleiche Signatur stellt Wegwerf-Tabs nicht wieder her.
+- `AgentFoldersTests.testAgentConnectingAgainBeforeItsOldConnectionClosesStartsWithNoDisposableTabs`: Auch überlappende Verbindungen übertragen keine Wegwerf-Tabs.
+- `AgentFoldersTests.testTabClosedWithItsConversationSaysWhy`: Ein Tab der beendeten Verbindung meldet `not_found`.
+- `AgentFoldersTests.testTwoAgentsWorkInDifferentProfilesAtOnce`: Nur der persistente Agenten-Space wird in den Einstellungen registriert.
+- `AgentFoldersTests.testSwitchingProfileLeavesBothDisposableTabsInPlace`: Profilwahl bestimmt ausschließlich neue Tabs.
+- `AgentFoldersTests.testDeletingAProfileSendsItsAgentsBackToTheAgentsProfile`: Die Fixture erzeugt den Testtab erst im ausgewählten Profil.
+- `AgentFoldersTests.testSwitchingToAUserProfileAsksOnceAndSelectsNewTabs`: Profilfreigabe bleibt gespeichert, der bestehende Tab bleibt am ursprünglichen Ort.
+- `AgentFoldersTests.testLastAgentLeavingDropsItsDisposableSpace`: Die Trennung verwirft den Space statt einen gemeinsamen persistenten Speicher zu leeren.
+- `AgentFoldersTests.testTheWipeLeavesAUserProfilesAgentsSpaceAlone`: Website-Speicher wird im neu geöffneten Tab des ausgewählten Profils gesetzt.
+- `AgentFoldersTests.testDisposableTabsShareCookiesWithinOneConnectionAndLeaveWithIt`: Normale und explizit isolierte Wegwerf-Tabs derselben Verbindung teilen den Speicher.
+- `AgentFoldersTests.testClosingTheLastIsolatedTabKeepsTheConnectionsStore`: Der Store lebt bis Trennung, Reset oder Stopp weiter.
+- `AgentFoldersTests.testAgentLeavingDropsDisposableTabsEvenWhenShown`: Auch sichtbare Wegwerf-Tabs gehen bei Trennung verloren.
+- `AgentFoldersTests.testAgentsSpaceStaysLastAfterANewSpace`: Die Position des Legacy-Space wird am persistenten Space geprüft.
+- `AgentIsolationTests.testAnotherConnectionsDisposableTabStaysOffLimitsInWholeBrowserMode`: Ein fremder Wegwerf-Space bleibt auch im Modus Ganzer Browser verborgen.
+- `AgentIsolationTests.testEightAgentsWorkAtOnceEachInItsOwnGroup`: Acht Verbindungen bekommen acht Spaces statt acht Ordner in einem Space.
+- `AgentFetchRunTests.testDisposableAndWorkPostBothAsk`: Der Schreib-Request fragt in beiden Profilen, der Work-Tab entsteht nach der Profilwahl.
+- `AgentFetchRunTests.testAFailedWriteMayHaveReachedTheSiteAndAFailedReadDidNot`: Test erlaubt den POST und prüft das strukturierte Feld `lilo/possibleCommit`.
+- `AgentFetchRunTests.testFetchSendsAScalarBodyAsJSON`: Die Fixture bestätigt beide POSTs.
+- `AgentDevToolsTests.testEmulateAfterProfileSwitchTargetsTheNewWorkTab`: Emulation trifft einen neu geöffneten Arbeits-Tab.
+- `AgentApprovalTests.testAlwaysAllowedSiteDoesNotBypassTheConsequentialGate`: Gespeicherte Ausnahmen unterdrücken die Folgenfrage nicht.
+- `AgentApprovalTests.testLegacyPreferenceDoesNotDisableTheConsequentialGate`: Die alte globale Einstellung unterdrückt die Folgenfrage nicht.
+- `AgentClientPermissionsTests.testLegacyClientRulesDoNotBypassTheConsequentialGate`: Dauer- und Website-Ausnahmen unterdrücken die Folgenfrage nicht.
+- `AgentClientPermissionsTests.testAppPermissionDoesNotBypassTheGateAndRevocationClearsIt`: Die App-Ausnahme unterdrückt die Folgenfrage nicht, Widerruf löscht sie weiterhin.
+- `AgentComputerToolTests.testAClickWaitsForTheRequestItStartedThenNamesOneStillRunning`: Neutrales Steuerelement hält die Netzwerk-Fixture unabhängig von der Folgenfrage.
+- `AgentCaptureTests.testToolsAreListed`: Die Liste enthält das in Phase 1 veröffentlichte `tabs_list`.

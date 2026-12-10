@@ -89,14 +89,14 @@ class AgentToolTestCase: XCTestCase {
 
     /// The Agents space of the agents' own profile, where agents work by default, once the first one opened a tab.
     var agentsSpaceId: UUID? {
-        context.settingsStore!.get(AgentControl.agentsProfileKey).flatMap(UUID.init(uuidString:)).flatMap { control.agentsSpace(in: $0)?.id }
+        control.sessions.first { $0.clientName == "Test Agent" }.flatMap { control.agentsSpaceId(of: $0) }
     }
 
     /// Switches `client` to the user's profile P, allowing it as the user would.
     @discardableResult
-    func switchToUserProfile(_ client: AgentTestClient? = nil) async -> (text: String, isError: Bool, images: [Data], meta: [String: Any]) {
+    func switchToUserProfile(_ client: AgentTestClient? = nil, profile: String = "P") async -> (text: String, isError: Bool, images: [Data], meta: [String: Any]) {
         let client = client ?? self.client!
-        let switching = Task { await client.callTool("switch_profile", ["profile": "P"]) }
+        let switching = Task { await client.callTool("switch_profile", ["profile": profile]) }
         await pollUntil(timeout: 5) { !self.control.pendingConsentAnswers.isEmpty }
         if let request = control.pendingConsentAnswers.keys.first { control.answerConsent(request, granted: true) }
         return await switching.value

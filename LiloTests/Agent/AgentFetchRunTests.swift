@@ -42,37 +42,43 @@ final class AgentFetchRunTests: AgentToolTestCase {
         XCTAssertFalse(reply.text.contains("secret"), reply.text)
     }
 
-    func testAPostWithTheUsersCookiesWaitsForTheUser() async throws {
-        let server = try await makeServer()
-        let tab = try await tab(on: server)
-        let inAgentsProfile = await client.callTool("fetch", ["tabId": tab, "url": "/api", "method": "POST"])
-        XCTAssertFalse(inAgentsProfile.isError, inAgentsProfile.text)
-        XCTAssertTrue(control.pendingConsentAnswers.isEmpty, "the Agents profile holds none of the user's cookies")
-        await switchToUserProfile()
-
-        let post = Task { await client.callTool("fetch", ["tabId": tab, "url": "/api", "method": "POST"]) }
+    private func post(_ arguments: [String: Any], allow: Bool = true) async throws
+        -> (text: String, isError: Bool, images: [Data], meta: [String: Any])
+    {
+        let request = arguments.merging(["method": "POST"]) { current, _ in current }
+        let pending = Task { [client] in await client!.callTool("fetch", request) }
         let asked = await pollUntil { !self.control.pendingConsentAnswers.isEmpty }
-        XCTAssertTrue(asked, "the user is asked")
-        control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: false)
-        let reply = await post.value
+        XCTAssertTrue(asked)
+        control.answerConsent(try XCTUnwrap(control.pendingConsentAnswers.keys.first), granted: allow)
+        return await pending.value
+    }
 
-        XCTAssertTrue(reply.text.hasPrefix("[needs_user]"), reply.text)
-        XCTAssertTrue(reply.text.contains("POST http://127.0.0.1:\(server.port)/api"), reply.text)
+    func testDisposableAndWorkPostBothAsk() async throws {
+        let server = try await makeServer()
+        let disposable = try await tab(on: server)
+        let allowed = try await post(["tabId": disposable, "url": "/api"])
+        XCTAssertFalse(allowed.isError, allowed.text)
+
+        let work = try XCTUnwrap(context.settingsStore?.get(JanisAgentPolicy.workKey))
+        let switched = await switchToUserProfile(profile: work)
+        XCTAssertFalse(switched.isError, switched.text)
+        let selected = try await tab(on: server)
+        let denied = try await post(["tabId": selected, "url": "/api"], allow: false)
+        XCTAssertEqual(denied.meta["lilo/errorCode"] as? String, "needs_user")
+        XCTAssertTrue(denied.text.contains("POST http://127.0.0.1:\(server.port)/api"), denied.text)
     }
 
     func testAFailedWriteMayHaveReachedTheSiteAndAFailedReadDidNot() async throws {
         let server = try await makeServer()
         let tab = try await tab(on: server)
 
-        let post = await client.callTool("fetch", ["tabId": tab, "url": "http://127.0.0.1:1/api", "method": "POST"])
+        let post = try await post(["tabId": tab, "url": "http://127.0.0.1:1/api"])
         let get = await client.callTool("fetch", ["tabId": tab, "url": "http://127.0.0.1:1/api"])
 
         XCTAssertTrue(post.isError, post.text)
         XCTAssertEqual(post.meta["lilo/possibleCommit"] as? Bool, true, post.text)
-        XCTAssertTrue(post.text.contains("may have reached the site"), post.text)
         XCTAssertTrue(get.isError, get.text)
         XCTAssertNil(get.meta["lilo/possibleCommit"], get.text)
-        XCTAssertFalse(get.text.contains("may have reached the site"), get.text)
     }
 
     func testARunThatClickedThenFailedMayHaveReachedTheSite() async throws {
@@ -96,8 +102,8 @@ final class AgentFetchRunTests: AgentToolTestCase {
         let server = try await makeServer()
         let tab = try await tab(on: server)
 
-        let number = await client.callTool("fetch", ["tabId": tab, "url": "/api", "method": "POST", "body": 5])
-        let flag = await client.callTool("fetch", ["tabId": tab, "url": "/api", "method": "POST", "body": true])
+        let number = try await post(["tabId": tab, "url": "/api", "body": 5])
+        let flag = try await post(["tabId": tab, "url": "/api", "body": true])
 
         XCTAssertFalse(number.isError, number.text)
         XCTAssertFalse(flag.isError, flag.text)
