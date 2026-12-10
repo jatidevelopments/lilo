@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import Lilo
 
@@ -82,6 +83,19 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotNil(rejected.meta["lilo/nextStep"])
         XCTAssertEqual(context.browserState.durableTab(for: clean.id)?.1.isClosed, false)
         XCTAssertEqual(context.browserState.durableTab(for: dirty.id)?.1.isClosed, false)
+    }
+
+    func testTabsCloseRejectsPagesWithBeforeUnloadHandlers() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let page = "data:text/html,<script>addEventListener('beforeunload',event=>event.preventDefault());</script>"
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: page)))
+        let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: tab.id))
+        let observed = await pollUntil { engine.hasBeforeUnloadRegistration }
+        XCTAssertTrue(observed)
+        let reply = await client.callTool("tabs_close", ["tabIds": [control.number(for: tab.id)]])
+        XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
     func testTabsMoveRejectsAnotherProfile() async throws {

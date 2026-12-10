@@ -194,9 +194,14 @@ final class WKEngineFactory {
         geolocationBridge.reevaluateWatchers()
     }
 
+    var beforeUnloadHandler: ((WKWebView) -> Void)? {
+        didSet { formDirtyBridge.onBeforeUnload = beforeUnloadHandler }
+    }
+
     private lazy var formDirtyBridge: FormDirtyBridge = {
         let bridge = FormDirtyBridge()
         bridge.onChange = formDirtyHandler
+        bridge.onBeforeUnload = beforeUnloadHandler
         return bridge
     }()
 
@@ -1070,7 +1075,7 @@ final class WKEngineFactory {
         PageWorld.install([
             GeolocationBridge.pageModule, NotificationBridge.pageModule, SerialBridge.pageModule, EyeDropperBridge.pageModule,
             TabShareBridge.pageModule, WKWebViewTab.mediaControlModule, CooperativeFreezer.pageModule, WebstoreInstallHandler.pageModule,
-            DocumentPiPBridge.pageModule, AgentCapture.consoleModule, WKWebViewTab.liveRateModule
+            DocumentPiPBridge.pageModule, AgentCapture.consoleModule, WKWebViewTab.liveRateModule, FormDirtyBridge.beforeUnloadModule
         ] + (UserDefaults.standard.bool(forKey: "LiloMeetDocumentPiPDisabled") ? [] : [DocumentPiPBridge.meetModule]), on: contentController)
         // Store shim for regular tabs (the store is a normal https tab without ChromeAPIAugmentation.js), top-level only. Injected
         // only into the store when the match-pattern SPI exists; it self-guards on the hostname otherwise.

@@ -417,6 +417,11 @@ extension MainWindowController {
             tab.isFormDirty = isDirty
             tab.delegate?.tab(tab, didUpdateFormDirty: isDirty)
         }
+        context.engineFactory.beforeUnloadHandler = { [weak context] webView in
+            let engine = context?.windows.windowAndEngine(for: webView)?.engine
+                ?? context?.browserState.parkedEngine(forWebView: webView)
+            engine?.hasBeforeUnloadRegistration = true
+        }
         context.engineFactory.callControlsHandler = { [weak context] webView, controls in
             guard let tab = context?.windows.windowAndEngine(for: webView)?.engine, tab.callControls != controls else { return }
             tab.callControls = controls

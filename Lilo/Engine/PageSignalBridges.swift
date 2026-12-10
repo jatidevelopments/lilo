@@ -6,6 +6,36 @@ final class FormDirtyBridge: NSObject, WKScriptMessageHandler {
     /// (webView, isDirty, isMainFrame)
     var onChange: ((WKWebView, Bool, Bool) -> Void)?
 
+    var onBeforeUnload: ((WKWebView) -> Void)?
+
+    // Observe registrations without invoking page code or initiating a WebKit close. A
+    // document that ever registers a handler keeps this protection until it navigates.
+    static let beforeUnloadModule = """
+    function () {
+      var signal = function () { document.dispatchEvent(new Event('liloBeforeUnload-\(PageWorld.channel)')); };
+      var add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, listener) {
+        var result = Reflect.apply(add, this, arguments);
+        if (type === 'beforeunload' && listener != null) signal();
+        return result;
+      };
+      for (var owner = window; owner; owner = Object.getPrototypeOf(owner)) {
+        var descriptor = Object.getOwnPropertyDescriptor(owner, 'onbeforeunload');
+        if (!descriptor || !descriptor.configurable || !descriptor.set) continue;
+        var set = descriptor.set;
+        descriptor.set = function (value) {
+          Reflect.apply(set, this, [value]);
+          if (typeof value === 'function') signal();
+        };
+        Object.defineProperty(owner, 'onbeforeunload', descriptor);
+        break;
+      }
+      Reflect.apply(add, document, ['DOMContentLoaded', function () {
+        if (window.onbeforeunload || document.querySelector('[onbeforeunload]')) signal();
+      }]);
+    }
+    """
+
     /// Runs in `PageWorld.bridgeWorld`: it only listens to the page's DOM events. A subframe only ever reports dirty: the main frame alone
     /// rechecks, when the page goes hidden, whether an edited field still holds text, so a sent message or a cleared draft frees the tab.
     static let scriptSource = """
@@ -13,6 +43,9 @@ final class FormDirtyBridge: NSObject, WKScriptMessageHandler {
       'use strict';
       var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.liloFormDirty;
       if (!h) return;
+      document.addEventListener('liloBeforeUnload-\(PageWorld.channel)', function () {
+        try { h.postMessage({ beforeUnload: true }); } catch (e) {}
+      }, true);
       var dirty = false;
       function report(v) { if (v !== dirty) { dirty = v; try { h.postMessage({ dirty: v }); } catch (e) {} } }
       var nonText = /^(?:button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/;
@@ -48,9 +81,9 @@ final class FormDirtyBridge: NSObject, WKScriptMessageHandler {
     """
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let dirty = body["dirty"] as? Bool else { return }
-        guard let webView = message.webView else { return }
-        onChange?(webView, dirty, message.frameInfo.isMainFrame)
+        guard let body = message.body as? [String: Any], let webView = message.webView else { return }
+        if body["beforeUnload"] as? Bool == true { onBeforeUnload?(webView) }
+        if let dirty = body["dirty"] as? Bool { onChange?(webView, dirty, message.frameInfo.isMainFrame) }
     }
 }
 

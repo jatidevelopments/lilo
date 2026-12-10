@@ -509,8 +509,9 @@ extension AgentControl {
         plan.closeChecks.append {
             for (_, tab) in targets {
                 guard let (_, durable) = context.browserState.durableTab(for: tab.id) else { continue }
+                let engine = context.browserState.liveEngine(forTab: tab.id)
                 if context.browserState.runtimeOverlay.applied(to: durable).hasUnsavedFormData
-                    || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
+                    || engine?.isFormDirty == true || engine?.hasBeforeUnloadRegistration == true {
                     throw AgentToolError("Tab has unsaved input.".localized, code: "conflict",
                                          nextStep: "Save the input in Lilo, then retry.".localized)
                 }
