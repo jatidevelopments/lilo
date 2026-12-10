@@ -67,7 +67,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
         view.hasVerticalScroller = true
         text.isVerticallyResizable = true
         text.autoresizingMask = [.width]
-        text.textContainer?.widthTracksTextView = true
+        unsafe text.textContainer?.widthTracksTextView = true
         view.documentView = text
         return view
     }
@@ -80,7 +80,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
             let range = NSRange(match.range, in: text.string)
             text.addAttribute(.link, value: name, range: range)
         }
-        preview.textStorage?.setAttributedString(text)
+        unsafe preview.textStorage?.setAttributedString(text)
     }
 
     func textDidChange(_ notification: Notification) {
@@ -110,7 +110,7 @@ final class JanisNoteView: NSView, NSTextViewDelegate {
             status.stringValue = ""
         } catch {
             showConflict()
-            guard let window, let current = try? store.read(path) else { return }
+            guard let window = unsafe window, let current = try? store.read(path) else { return }
             let alert = NSAlert()
             alert.messageText = "Choose the version to save.".localized
             alert.addButton(withTitle: "Keep Draft".localized)
