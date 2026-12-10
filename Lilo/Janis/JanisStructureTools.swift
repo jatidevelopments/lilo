@@ -221,6 +221,8 @@ extension AgentControl {
                             }
                             return (entry.spaceId, SpaceTabStateRepair.repaired(current))
                         }
+                        let tabIds = restored.flatMap { $0.state.tree.janisTabs.map(\.id) }
+                        guard Set(tabIds).count == tabIds.count else { throw Self.janisStructureConflict }
                         return restored
                     },
                     publish: {
