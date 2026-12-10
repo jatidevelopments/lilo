@@ -220,6 +220,28 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertFalse(undone.isError, undone.text)
     }
 
+    func testCheckpointRestoreReusesTabMovedToSpaceCreatedAfterCheckpoint() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let scope = ["profileId": space.profileId.uuidString]
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#moved"), activate: false))
+        let saved = await client.callTool("checkpoint_create", scope)
+        let result = try JSONSerialization.jsonObject(with: Data(saved.text.utf8)) as? [String: String]
+        let checkpoint = try XCTUnwrap(result?["checkpointId"])
+        let manager = try XCTUnwrap(context.spaceManager)
+        let other = try manager.createSpace(name: "After checkpoint", profileId: space.profileId)
+        let moved = await client.callTool("tabs_move", [
+            "tabIds": [control.number(for: tab.id)], "spaceId": other.id.uuidString
+        ])
+        XCTAssertFalse(moved.isError, moved.text)
+        let restored = await client.callTool("checkpoint_restore", [
+            "profileId": space.profileId.uuidString, "checkpointId": checkpoint
+        ])
+        XCTAssertFalse(restored.isError, restored.text)
+        XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
+        XCTAssertFalse(context.tabArchive.entries.contains { $0.url == tab.url })
+    }
+
     func testCheckpointRetentionAndProfileIsolation() throws {
         let manager = try XCTUnwrap(context.dbManager)
         let store = try SpaceTabStateStore(dbPool: manager.pool(for: space.profileId))

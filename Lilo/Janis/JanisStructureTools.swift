@@ -605,26 +605,43 @@ extension AgentControl {
         let store = try janisCheckpointStore(profileId)
         guard let saved = try store.checkpoint(id) else { throw Self.janisMissingCheckpoint }
         let byId = Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0) })
+        guard let coordinator = context.sessionPersistenceCoordinator, let manager = context.spaceManager else {
+            throw Self.janisStructureConflict
+        }
         let plan = StructurePlan()
-        var restored: [(spaceId: UUID, state: SpaceTabState)] = []
-        for entry in saved {
-            guard let space = byId[entry.id] else { throw Self.janisStructureConflict }
+        for space in spaces {
+            guard !context.unreadableSpaceIds.contains(space.id) else { throw Self.janisStructureConflict }
             if context.browserState.space(id: space.id) == nil {
                 context.browserState.storeSpace(id: space.id, snapshot: window.restoredSpaceSnapshot(for: space))
             }
             try plan.include(space, from: context.browserState)
-            guard let current = plan.previous[space.id] else { throw Self.janisStructureConflict }
-            let live = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
-            let state = Self.janisReconcileCheckpoint(entry.state, with: current)
-            let kept = SpaceTab(spaceId: space.id, state: state).index.tabIds
-            for tabId in kept {
-                if let owner = context.browserState.owningSpaceId(forTab: tabId), owner != space.id {
-                    throw Self.janisStructureConflict
-                }
+        }
+        let savedIds = Set(saved.flatMap { $0.state.tree.janisTabs.map(\.id) })
+        var available = spaces.flatMap { plan.previous[$0.id]?.tree.janisTabs ?? [] }
+            .filter { !$0.isClosed && $0.kind == .web }
+        var restored: [(spaceId: UUID, state: SpaceTabState)] = try saved.map { entry in
+            guard byId[entry.id] != nil else { throw Self.janisStructureConflict }
+            return (entry.id, Self.janisReconcileCheckpoint(entry.state, available: &available, savedIds: savedIds))
+        }
+        var destinations: [UUID: UUID] = [:]
+        for entry in restored {
+            for tab in entry.state.tree.janisTabs { destinations[tab.id] = entry.spaceId }
+        }
+        let restoredIds = Set(restored.map(\.spaceId))
+        for space in spaces where !restoredIds.contains(space.id) {
+            guard var current = plan.previous[space.id] else { throw Self.janisStructureConflict }
+            let leaving = Set(current.tree.janisTabs.map(\.id).filter { destinations[$0] != nil })
+            guard !leaving.isEmpty else { continue }
+            current.tree = current.tree.janisRemovingTabs(leaving)
+            restored.append((space.id, SpaceTabStateRepair.repaired(current)))
+        }
+        for entry in restored {
+            guard let space = byId[entry.spaceId], let current = plan.previous[space.id] else {
+                throw Self.janisStructureConflict
             }
-            var openIds: Set<UUID> = []
-            state.tree.forEachOpenTabId(excluding: []) { openIds.insert($0) }
-            let removed = live.filter { !$0.isClosed && !openIds.contains($0.id) }
+            let state = entry.state
+            let live = context.browserState.structuralProjection(forSpace: space.id)?.tabs ?? []
+            let removed = live.filter { !$0.isClosed && destinations[$0.id] == nil && restoredIds.contains(space.id) }
             let locked = current.tree.janisLockedTabIds
             guard current.tree == state.tree || (locked.isEmpty && state.tree.janisLockedTabIds.isEmpty) else {
                 throw Self.janisStructureConflict
@@ -651,9 +668,15 @@ extension AgentControl {
                 }
             }
             plan.staged.storeSpace(id: space.id, snapshot: .init(spaceTab: SpaceTab(spaceId: space.id, state: state), engines: [:]))
-            restored.append((space.id, state))
+            plan.touched.insert(space.id)
         }
         plan.publications.append {
+            for (tabId, destinationId) in destinations {
+                guard let sourceId = context.browserState.owningSpaceId(forTab: tabId), sourceId != destinationId,
+                      let source = byId[sourceId], let target = byId[destinationId] else { continue }
+                Self.janisPublishMove(tabId: tabId, from: source, to: target, context: context,
+                                      commander: window, coordinator: coordinator, manager: manager)
+            }
             let changes = context.browserState.restoreJanisStructures(restored)
             guard let first = changes.first else { return }
             let change = BrowserChangeSet(spaceId: first.spaceId, stateChanges: changes)
@@ -661,17 +684,16 @@ extension AgentControl {
             window.emitBrowserChangeToAllWindows(change)
             self.refreshControlledTabs()
         }
-        let ids = Set(saved.map(\.id))
-        return try await janisCommit(plan, session: session, includeAll: true) {
+        let ids = plan.touched
+        return try await janisCommit(plan, session: session) {
             ids.isSubset(of: Set(self.janisCheckpointSpaces(session: session).filter { $0.profileId == profileId }.map(\.id)))
         }
     }
 
-    static func janisReconcileCheckpoint(_ saved: SpaceTabState, with current: SpaceTabState) -> SpaceTabState {
-        var available = current.tree.janisTabs.filter { !$0.isClosed && $0.kind == .web }
+    private static func janisReconcileCheckpoint(_ saved: SpaceTabState, available: inout [StoredTab],
+                                                 savedIds: Set<UUID>) -> SpaceTabState {
         var result = saved
         var replacements: [UUID: UUID] = [:]
-        let savedIds = Set(saved.tree.janisTabs.map(\.id))
         func reconcile(_ nodes: [StoredSidebarNode]) -> [StoredSidebarNode] {
             nodes.map { node in
                 switch node {
@@ -711,6 +733,20 @@ private extension StoredSidebarTree {
             }
         }
         return .init(pinned: excluding(pinned), unpinned: excluding(unpinned), bookmarked: excluding(bookmarked))
+    }
+
+    func janisRemovingTabs(_ ids: Set<UUID>) -> Self {
+        func removing(_ nodes: [StoredSidebarNode]) -> [StoredSidebarNode] {
+            nodes.compactMap { node in
+                switch node {
+                case let .tab(tab): return ids.contains(tab.id) ? nil : node
+                case var .folder(folder):
+                    folder.children = removing(folder.children)
+                    return .folder(folder)
+                }
+            }
+        }
+        return .init(pinned: removing(pinned), unpinned: removing(unpinned), bookmarked: removing(bookmarked))
     }
 
     var janisTabs: [StoredTab] {
