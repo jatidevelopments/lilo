@@ -10,7 +10,7 @@ final class SessionPersistenceCoordinator {
 
     struct StructureRevision: Equatable {
         let committed: Int64
-        let live: SessionPersistence.SaveDedupKey?
+        let live: [[SidebarStructure]]?
     }
     private let draggingWindows = NSHashTable<MainWindowController>.weakObjects()
     private(set) var waitingStructureBatches = 0
@@ -18,12 +18,12 @@ final class SessionPersistenceCoordinator {
     private let dbManager: DatabaseManager
     private let liveStore: (UUID) -> SessionPersistence?
     private let canPersistStructure: (UUID, UUID) -> Bool
-    private let structureKey: (UUID) -> SessionPersistence.SaveDedupKey?
+    private let structureKey: (UUID) -> [[SidebarStructure]]?
 
     init(
         dbManager: DatabaseManager, liveStore: @escaping (UUID) -> SessionPersistence?,
         canPersistStructure: @escaping (UUID, UUID) -> Bool,
-        structureKey: @escaping (UUID) -> SessionPersistence.SaveDedupKey?
+        structureKey: @escaping (UUID) -> [[SidebarStructure]]?
     ) {
         self.dbManager = dbManager
         self.liveStore = liveStore
@@ -72,7 +72,7 @@ final class SessionPersistenceCoordinator {
     // change only after this method has committed, while the reservation is still held.
     func persistStructureBatch(
         id: UUID, owner: String, expected: [UUID: StructureRevision], inProfile profileId: UUID,
-        previous: [UUID: SpaceTabState] = [:], undo: SpaceTabStateStore.UndoRecord? = nil,
+        previous: () -> [UUID: SpaceTabState], undo: SpaceTabStateStore.UndoRecord? = nil,
         prepare: () throws -> [(spaceId: UUID, state: SpaceTabState)],
         archives: () -> [TabArchive.Entry] = { [] },
         displacedArchives: () throws -> [TabArchive.Entry] = { [] },
@@ -94,7 +94,7 @@ final class SessionPersistenceCoordinator {
             let states = try prepare()
             let batch = SpaceTabStateStore.StructureBatch(
                 id: id, owner: owner, revisions: expected.mapValues(\.committed),
-                archives: archives(), displacedArchives: try displacedArchives(), previous: previous, undo: undo
+                archives: archives(), displacedArchives: try displacedArchives(), previous: previous(), undo: undo
             )
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)

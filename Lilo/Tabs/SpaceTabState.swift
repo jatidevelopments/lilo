@@ -187,10 +187,35 @@ indirect enum StoredSidebarNode: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// The sidebar fields that determine whether a structure plan is still valid.
+indirect enum SidebarStructure: Equatable {
+    case tab(UUID, pinned: Bool, bookmarked: Bool, closed: Bool, kind: Tab.Kind)
+    case folder(StoredFolder, children: [SidebarStructure])
+}
+
+extension StoredSidebarNode {
+    var structure: SidebarStructure {
+        switch self {
+        case let .tab(tab):
+            return .tab(tab.id, pinned: tab.isPinned, bookmarked: tab.isBookmarked, closed: tab.isClosed, kind: tab.kind)
+        case var .folder(folder):
+            let children = folder.children.map(\.structure)
+            folder.children = []
+            folder.isUnlocked = false
+            folder.isCollapsed = false
+            return .folder(folder, children: children)
+        }
+    }
+}
+
 struct StoredSidebarTree: Codable, Sendable, Equatable {
     var pinned: [StoredSidebarNode]
     var unpinned: [StoredSidebarNode]
     var bookmarked: [StoredSidebarNode]
+
+    var structure: [[SidebarStructure]] {
+        [pinned.map(\.structure), unpinned.map(\.structure), bookmarked.map(\.structure)]
+    }
 
     static let empty = StoredSidebarTree(pinned: [], unpinned: [], bookmarked: [])
 

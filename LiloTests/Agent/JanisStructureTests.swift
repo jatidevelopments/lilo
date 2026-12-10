@@ -172,6 +172,70 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(try XCTUnwrap(after[spaceId]).committed, try XCTUnwrap(before[spaceId]).committed + 1)
     }
 
+    func testUndoMoveAndDedupeAfterLoadedPagesUpdate() async throws {
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type: text/html"], Data("<title>Loaded</title>".utf8))
+        }
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let spaceId = space.id.uuidString
+        let tabs = try (1...3).map { index in
+            try XCTUnwrap(window.createTabStateFirst(url: URL(string: "http://127.0.0.1:\(server.port)/\(index)")))
+        }
+        let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: tabs[2].id))
+        let loaded = await pollUntil { engine.wkWebView.title == "Loaded" }
+        XCTAssertTrue(loaded)
+        let before = context.browserState.structuralProjection(forSpace: space.id)?.tabs.map(\.id)
+        let folder = await client.callTool("folder_create", ["spaceId": spaceId, "name": "A5"])
+        XCTAssertFalse(folder.isError, folder.text)
+        let object = try JSONSerialization.jsonObject(with: Data(folder.text.utf8)) as? [String: String]
+        let folderId = try XCTUnwrap(object?["folderId"])
+        let move: [String: Any] = ["name": "tabs_move", "input": [
+            "tabIds": tabs.prefix(2).map { control.number(for: $0.id) }, "spaceId": spaceId, "folderId": folderId
+        ]]
+        let dedupe: [String: Any] = ["name": "tabs_dedupe", "input": ["spaceId": spaceId]]
+        let coordinator = try XCTUnwrap(context.sessionPersistenceCoordinator)
+        coordinator.setSidebarDragActive(true, in: window)
+        defer { coordinator.setSidebarDragActive(false, in: window) }
+        let pending = Task { () -> (isError: Bool, text: String) in
+            let reply = await client.callTool("structure_batch", ["steps": [move, dedupe]])
+            return (reply.isError, reply.text)
+        }
+        let waiting = await pollUntil { coordinator.waitingStructureBatches == 1 }
+        XCTAssertTrue(waiting)
+        _ = try await engine.wkWebView.evaluateJavaScript("document.title = 'Updated after load'; history.replaceState(null, '', '/updated'); true")
+        let updated = await pollUntil {
+            self.context.browserState.durableTab(for: tabs[2].id)?.1.title == "Updated after load"
+        }
+        XCTAssertTrue(updated)
+        coordinator.setSidebarDragActive(false, in: window)
+        let batch = await pending.value
+        XCTAssertFalse(batch.isError, batch.text)
+        let batchObject = try JSONSerialization.jsonObject(with: Data(batch.text.utf8)) as? [String: String]
+        XCTAssertEqual(batchObject?["closed"], "0")
+
+        window.activateTabStateFirst(id: tabs[0].id)
+        let movedEngine = try XCTUnwrap(context.browserState.liveEngine(forTab: tabs[0].id))
+        let movedLoaded = await pollUntil { movedEngine.wkWebView.title == "Loaded" }
+        XCTAssertTrue(movedLoaded)
+        _ = try await movedEngine.wkWebView.evaluateJavaScript("document.title = 'Moved page'; true")
+        let movedUpdated = await pollUntil {
+            self.context.browserState.durableTab(for: tabs[0].id)?.1.title == "Moved page"
+        }
+        XCTAssertTrue(movedUpdated)
+        _ = await client.callTool("tabs_list", [:])
+        let undone = await client.callTool("batch_undo", ["batchId": try structureBatchID(batch.text)])
+        XCTAssertFalse(undone.isError, undone.text)
+        let removed = await client.callTool("batch_undo", ["batchId": try structureBatchID(folder.text)])
+        XCTAssertFalse(removed.isError, removed.text)
+        XCTAssertEqual(context.browserState.structuralProjection(forSpace: space.id)?.tabs.map(\.id), before)
+        XCTAssertNil(context.browserState.space(id: space.id)?.spaceTab.folder(id: try XCTUnwrap(UUID(uuidString: folderId))))
+        XCTAssertEqual(context.browserState.durableTab(for: tabs[2].id)?.1.title, "Updated after load")
+        XCTAssertEqual(context.browserState.durableTab(for: tabs[2].id)?.1.url?.path, "/updated")
+        XCTAssertEqual(context.browserState.durableTab(for: tabs[0].id)?.1.title, "Moved page")
+        XCTAssertEqual(context.browserState.spaceTabState(forSpace: space.id)?.activeTabId, tabs[0].id)
+    }
+
     func testUndoRejectsDifferentConnectionAndRestoresArchiveBatch() async throws {
         let client = try AgentTestClient(path: socketURL)
         let other = try AgentTestClient(path: socketURL)

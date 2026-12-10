@@ -91,9 +91,10 @@ extension AgentControl {
                                          nextStep: "Save the input in Lilo, then retry.".localized)
                 }
             }
+            var previousAtCommit = plan.previous
             try await coordinator.persistStructureBatch(
                 id: batchId, owner: session?.id.uuidString ?? "janis-local", expected: expected, inProfile: profileId,
-                previous: plan.previous,
+                previous: { previousAtCommit },
                 prepare: {
                     try Task.checkCancellation()
                     if let session, self.janisStopped || session.janisStopped || session.connection.isClosed {
@@ -105,7 +106,22 @@ extension AgentControl {
                             && target.engine?.closeDocumentRevision == target.revision
                     }) else { throw Self.janisStructureConflict }
                     try plan.closeChecks.forEach { try $0() }
-                    return states
+                    let current = Dictionary(uniqueKeysWithValues: states.compactMap { entry in
+                        context.browserState.spaceTabState(forSpace: entry.spaceId).map { (entry.spaceId, $0) }
+                    })
+                    previousAtCommit = current
+                    let tabs = Self.janisLiveTabs(current.values)
+                    return try states.map { entry in
+                        guard let prior = plan.previous[entry.spaceId], var live = current[entry.spaceId] else {
+                            throw Self.janisStructureConflict
+                        }
+                        live.tree = try Self.janisUndoTree(before: entry.state.tree, after: prior.tree,
+                                                          current: live.tree, liveTabs: tabs)
+                        if live.activeTabId == prior.activeTabId, prior.activeTabId != entry.state.activeTabId {
+                            live.activeTabId = entry.state.activeTabId
+                        }
+                        return (entry.spaceId, SpaceTabStateRepair.repaired(live))
+                    }
                 },
                 archives: { plan.archives },
                 displacedArchives: { try context.janisDisplacedArchiveEntries(plan.archives, profileId: profileId) },
@@ -125,7 +141,7 @@ extension AgentControl {
             throw Self.janisStructureConflict
         }
         guard states.allSatisfy({ entry in
-            context.browserState.spaceTabState(forSpace: entry.spaceId)?.tree == entry.state.tree
+            context.browserState.spaceTabState(forSpace: entry.spaceId)?.tree.structure == entry.state.tree.structure
         }) else {
             throw AgentToolError("The browser could not complete the action", code: "unclear_outcome",
                                  nextStep: "Load the current tab list.".localized)
@@ -159,7 +175,7 @@ extension AgentControl {
                 var result = ["batchId": batchId.uuidString]
                 try await coordinator.persistStructureBatch(
                     id: batchId, owner: owner, expected: expected, inProfile: profileId,
-                    previous: previous, undo: record,
+                    previous: { previous }, undo: record,
                     prepare: {
                         guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                             throw AgentToolError("Agent actions are stopped", code: "needs_user")
@@ -167,22 +183,29 @@ extension AgentControl {
                         guard spaceIds.isSubset(of: Set(self.janisVisibleSpaces(session).map { $0.0.id })) else {
                             throw Self.janisStructureConflict
                         }
+                        let liveTabs = Self.janisLiveTabs(spaceIds.compactMap {
+                            context.browserState.spaceTabState(forSpace: $0)
+                        })
                         restored = try record.states.map { entry in
                             guard var current = context.browserState.spaceTabState(forSpace: entry.spaceId) else {
                                 throw Self.janisStructureConflict
                             }
                             if !self.janisWholeBrowser(session) {
                                 let folders = Set(session.folders.values)
-                                guard entry.before.tree.janisExcludingFolders(folders)
-                                    == entry.after.tree.janisExcludingFolders(folders) else {
+                                guard entry.before.tree.janisExcludingFolders(folders).structure
+                                    == entry.after.tree.janisExcludingFolders(folders).structure else {
                                     throw Self.janisStructureConflict
                                 }
                             }
                             let restoredTree = try Self.janisUndoTree(
-                                before: entry.before.tree, after: entry.after.tree, current: current.tree
+                                before: entry.before.tree, after: entry.after.tree, current: current.tree, liveTabs: liveTabs
                             )
                             let restoredProtectedFolders = restoredTree.janisProtectedFolders
                             guard current.tree.janisProtectedFolders.allSatisfy({ restoredProtectedFolders[$0.key] == $0.value }) else {
+                                throw Self.janisStructureConflict
+                            }
+                            let restoredTabIds = restoredTree.janisTabs.map(\.id)
+                            guard Set(restoredTabIds).count == restoredTabIds.count else {
                                 throw Self.janisStructureConflict
                             }
                             current.tree = restoredTree
@@ -193,9 +216,8 @@ extension AgentControl {
                                     throw Self.janisStructureConflict
                                 }
                             }
-                            if current.activeTabId == entry.after.activeTabId {
+                            if current.activeTabId == entry.after.activeTabId, entry.before.activeTabId != entry.after.activeTabId {
                                 current.activeTabId = entry.before.activeTabId
-                                current.activationHistory = entry.before.activationHistory
                             }
                             return (entry.spaceId, SpaceTabStateRepair.repaired(current))
                         }
@@ -235,59 +257,104 @@ extension AgentControl {
         throw Self.janisStructureConflict
     }
 
+    private static func janisLiveTabs(_ states: some Sequence<SpaceTabState>) -> [UUID: StoredTab] {
+        Dictionary(states.flatMap { $0.tree.janisTabs.map { ($0.id, $0) } },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
     private static func janisUndoTree(before: StoredSidebarTree, after: StoredSidebarTree,
-                                      current: StoredSidebarTree) throws -> StoredSidebarTree {
+                                      current: StoredSidebarTree, liveTabs: [UUID: StoredTab]) throws -> StoredSidebarTree {
         try StoredSidebarTree(
-            pinned: janisUndoNodes(before.pinned, after.pinned, current.pinned),
-            unpinned: janisUndoNodes(before.unpinned, after.unpinned, current.unpinned),
-            bookmarked: janisUndoNodes(before.bookmarked, after.bookmarked, current.bookmarked)
+            pinned: janisUndoNodes(before.pinned, after.pinned, current.pinned, liveTabs: liveTabs),
+            unpinned: janisUndoNodes(before.unpinned, after.unpinned, current.unpinned, liveTabs: liveTabs),
+            bookmarked: janisUndoNodes(before.bookmarked, after.bookmarked, current.bookmarked, liveTabs: liveTabs)
         )
     }
 
     private static func janisUndoNodes(_ before: [StoredSidebarNode], _ after: [StoredSidebarNode],
-                                       _ current: [StoredSidebarNode]) throws -> [StoredSidebarNode] {
-        if before == after { return current }
+                                       _ current: [StoredSidebarNode], liveTabs: [UUID: StoredTab]) throws -> [StoredSidebarNode] {
+        if before.map(\.structure) == after.map(\.structure) { return current }
         let beforeIds = before.map(\.id)
         let afterIds = after.map(\.id)
         let currentIds = current.map(\.id)
         let beforeById = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
         let afterById = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
-        let currentById = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
-        let restoresOrder = beforeIds != afterIds
-        if restoresOrder {
-            guard currentIds == afterIds else { throw janisStructureConflict }
-            for node in current where beforeById[node.id] == nil {
-                guard node == afterById[node.id] else { throw janisStructureConflict }
+        var liveById = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        let relocated = Set(beforeIds.difference(from: afterIds).map { change in
+            switch change {
+            case let .insert(_, id, _), let .remove(_, id, _): id
+            }
+        })
+        let comparable = Set(currentIds).intersection(afterIds)
+        let expectedOrder = afterIds.filter(comparable.contains)
+        let liveOrder = currentIds.filter(comparable.contains)
+
+        for saved in after {
+            let prior = beforeById[saved.id]
+            let moved = relocated.contains(saved.id)
+            guard moved || prior?.structure != saved.structure else { continue }
+            guard let live = liveById[saved.id] else { throw janisStructureConflict }
+            if moved {
+                guard Set(expectedOrder.prefix(while: { $0 != saved.id }))
+                        == Set(liveOrder.prefix(while: { $0 != saved.id })) else {
+                    throw janisStructureConflict
+                }
+            }
+            if case let .folder(old) = prior, case let .folder(committed) = saved, case var .folder(folder) = live {
+                let children = try janisUndoNodes(old.children, committed.children, folder.children, liveTabs: liveTabs)
+                let oldFields = StoredSidebarNode.folder(janisFolderWithoutChildren(old)).structure
+                let committedFields = StoredSidebarNode.folder(janisFolderWithoutChildren(committed)).structure
+                if oldFields != committedFields || moved {
+                    guard StoredSidebarNode.folder(janisFolderWithoutChildren(folder)).structure == committedFields else {
+                        throw janisStructureConflict
+                    }
+                    var restored = old
+                    restored.isUnlocked = folder.isUnlocked
+                    restored.isCollapsed = folder.isCollapsed
+                    folder = restored
+                }
+                folder.children = children
+                liveById[saved.id] = .folder(folder)
+            } else {
+                guard live.structure == saved.structure else { throw janisStructureConflict }
+                liveById[saved.id] = prior.map { janisRestoringNode($0, liveTabs: liveTabs) }
             }
         }
-        let changed = after.filter { beforeById[$0.id] != $0 }
-        if changed.contains(where: { currentById[$0.id] == nil }) { throw janisStructureConflict }
-        return try (restoresOrder ? before : current).map { node in
-            guard let prior = beforeById[node.id] else { return node }
-            guard let saved = afterById[node.id], var live = currentById[node.id] else { return prior }
-            if case let .folder(oldFolder) = prior, case var .folder(newFolder) = saved, case var .folder(liveFolder) = live {
-                var oldFolder = oldFolder
-                let children = try janisUndoNodes(oldFolder.children, newFolder.children, liveFolder.children)
-                let isUnlocked = liveFolder.isUnlocked
-                oldFolder.children = []
-                newFolder.children = []
-                liveFolder.children = []
-                oldFolder.isUnlocked = false
-                newFolder.isUnlocked = false
-                liveFolder.isUnlocked = false
-                if oldFolder != newFolder {
-                    guard newFolder == liveFolder else { throw janisStructureConflict }
-                    liveFolder = oldFolder
-                }
-                liveFolder.isUnlocked = isUnlocked
-                liveFolder.children = children
-                return .folder(liveFolder)
+        var result = currentIds.filter { !relocated.contains($0) }.compactMap { liveById[$0] }
+        var anchor = result.endIndex
+        for prior in before.reversed() {
+            if relocated.contains(prior.id) {
+                if afterById[prior.id] == nil, liveById[prior.id] != nil { throw janisStructureConflict }
+                result.insert(liveById[prior.id] ?? janisRestoringNode(prior, liveTabs: liveTabs), at: anchor)
+            } else if let index = result.firstIndex(where: { $0.id == prior.id }) {
+                anchor = index
             }
-            if prior != saved || (restoresOrder && beforeIds.firstIndex(of: node.id) != afterIds.firstIndex(of: node.id)) {
-                guard live == saved else { throw janisStructureConflict }
-                live = prior
+        }
+        return result
+    }
+
+    private static func janisFolderWithoutChildren(_ folder: StoredFolder) -> StoredFolder {
+        var folder = folder
+        folder.children = []
+        return folder
+    }
+
+    private static func janisRestoringNode(_ node: StoredSidebarNode, liveTabs: [UUID: StoredTab]) -> StoredSidebarNode {
+        switch node {
+        case let .tab(saved):
+            guard var live = liveTabs[saved.id], live.kind == saved.kind else { return node }
+            if live.isClosed && !saved.isClosed { return node }
+            if live.isPinned != saved.isPinned || live.isBookmarked != saved.isBookmarked {
+                live.isPinned = saved.isPinned
+                live.isBookmarked = saved.isBookmarked
+                live.syncHomeSnapshot()
             }
-            return live
+            if !live.isClosed && saved.isClosed { live.restoreHomeSnapshot() }
+            live.isClosed = saved.isClosed
+            return .tab(live)
+        case var .folder(folder):
+            folder.children = folder.children.map { janisRestoringNode($0, liveTabs: liveTabs) }
+            return .folder(folder)
         }
     }
 

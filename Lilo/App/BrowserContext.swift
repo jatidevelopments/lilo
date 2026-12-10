@@ -309,8 +309,7 @@ final class BrowserContext {
                 return space.profileId == profileId && !space.isPrivate && !self.unreadableSpaceIds.contains(spaceId)
             },
             structureKey: { [weak self] spaceId in
-                guard let spaceTab = self?.browserState.space(id: spaceId)?.spaceTab else { return nil }
-                return .init(spaceId: spaceId, structureToken: spaceTab.structureToken, durableRevision: spaceTab.durableRevision)
+                self?.browserState.spaceTabState(forSpace: spaceId)?.tree.structure
             }
         )
         self.startupSnapshot = startupSnapshot
