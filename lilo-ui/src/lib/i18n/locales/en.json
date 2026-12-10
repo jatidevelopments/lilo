@@ -1844,6 +1844,7 @@
 			"scanning": "Looking for your browsers...",
 			"none": "No other browser found on this Mac. You can skip this step.",
 			"allow": "Allow access",
+			"keychainRetry": "Start the import again and choose “Always Allow”.",
 			"keychainNote": "macOS will ask for permission to keep you signed in to your sites: click Allow.",
 			"done": "Done: {list}.",
 			"nothing": "Done: nothing new to import.",

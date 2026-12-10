@@ -1844,6 +1844,7 @@
 			"scanning": "Ricerca dei browser...",
 			"none": "Nessun altro browser trovato su questo Mac. Puoi saltare questo passaggio.",
 			"allow": "Consenti accesso",
+			"keychainRetry": "Avvia di nuovo l’importazione e scegli «Consenti sempre».",
 			"keychainNote": "macOS chiederà il permesso di mantenere gli accessi ai tuoi siti: fai clic su Consenti.",
 			"done": "Fatto: {list}.",
 			"nothing": "Fatto: niente di nuovo da importare.",

@@ -1844,6 +1844,7 @@
 			"scanning": "Deine Browser werden gesucht...",
 			"none": "Auf diesem Mac wurde kein anderer Browser gefunden. Du kannst diesen Schritt überspringen.",
 			"allow": "Zugriff erlauben",
+			"keychainRetry": "Import erneut starten und „Immer erlauben“ wählen.",
 			"keychainNote": "macOS bittet um Erlaubnis, damit du auf deinen Websites angemeldet bleibst. Klicke auf „Erlauben“.",
 			"done": "Fertig: {list}.",
 			"nothing": "Fertig: Es gibt nichts Neues zu importieren.",

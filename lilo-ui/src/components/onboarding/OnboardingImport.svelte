@@ -47,6 +47,7 @@
     }),
   );
   // Only Chromium cookies go through the Keychain prompt worth announcing, and only while they import.
+  const keychainDenied = $derived(importState.summary?.some((item) => item.error === "keychain") ?? false);
   const keychainPrompt = $derived(importState.running && status.phase?.kind === "cookies"
     && sources.find((source) => source.id === status.phase?.sourceId)?.family === "chromium");
   const installed = $derived(new Set(getExtensions().map((ext) => ext.id)));
@@ -72,6 +73,7 @@
     outcomeSpoken = true;
     announce([
       doneText,
+      keychainDenied ? t("onboarding.import.keychainRetry") : "",
       failures.length > 0 ? t("onboarding.import.partial", { list: failures.join(", ") }) : "",
     ].filter(Boolean).join(" "));
     queueMicrotask(() => { if (document.activeElement === document.body) continueButton?.focus({ preventScroll: true }); });
@@ -144,6 +146,7 @@
       {:else if finished}
         <div class="progress">
           <p class="note done">{doneText}</p>
+          {#if keychainDenied}<p class="note">{t("onboarding.import.keychainRetry")}</p>{/if}
           {#if failures.length > 0}<p class="note">{t("onboarding.import.partial", { list: failures.join(", ") })}</p>{/if}
         </div>
       {:else if !showKinds}

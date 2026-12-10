@@ -1844,6 +1844,7 @@
 			"scanning": "Je browsers zoeken...",
 			"none": "Geen andere browser gevonden op deze Mac. Je kunt deze stap overslaan.",
 			"allow": "Sta toegang toe",
+			"keychainRetry": "Start de import opnieuw en kies ‘Sta altijd toe’.",
 			"keychainNote": "macOS vraagt om toestemming om je aangemeld te houden bij je websites: klik op Sta toe.",
 			"done": "Klaar: {list}.",
 			"nothing": "Klaar: niets nieuws om te importeren.",

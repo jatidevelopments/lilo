@@ -1844,6 +1844,7 @@
 			"scanning": "Szukanie przeglądarek...",
 			"none": "Nie znaleziono innej przeglądarki na tym Macu. Możesz pominąć ten krok.",
 			"allow": "Zezwól na dostęp",
+			"keychainRetry": "Uruchom import ponownie i wybierz „Zawsze zezwalaj”.",
 			"keychainNote": "macOS poprosi o zgodę na zachowanie logowań do witryn. Kliknij Zezwól.",
 			"done": "Gotowe: {list}.",
 			"nothing": "Gotowe: nie ma nic nowego do zaimportowania.",

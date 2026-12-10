@@ -1844,6 +1844,7 @@
 			"scanning": "Buscando tus navegadores...",
 			"none": "No se ha encontrado otro navegador en este Mac. Puedes omitir este paso.",
 			"allow": "Permitir acceso",
+			"keychainRetry": "Vuelve a iniciar la importación y elige «Permitir siempre».",
 			"keychainNote": "macOS pedirá permiso para mantener tus sesiones iniciadas en tus sitios: haz clic en Permitir.",
 			"done": "Listo: {list}.",
 			"nothing": "Listo: no hay nada nuevo que importar.",

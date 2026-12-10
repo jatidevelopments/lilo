@@ -1844,6 +1844,7 @@
 			"scanning": "Tarayıcılarınız aranıyor...",
 			"none": "Bu Mac'te başka tarayıcı bulunamadı. Bu adımı atlayabilirsiniz.",
 			"allow": "Erişime izin ver",
+			"keychainRetry": "İçe aktarmayı yeniden başlatın ve “Her Zaman İzin Ver”i seçin.",
 			"keychainNote": "macOS, sitelerinizde oturumunuzu açık tutmak için izin isteyecek. İzin Ver'i tıklayın.",
 			"done": "Tamamlandı: {list}.",
 			"nothing": "Tamamlandı: İçe aktarılacak yeni bir şey yok.",

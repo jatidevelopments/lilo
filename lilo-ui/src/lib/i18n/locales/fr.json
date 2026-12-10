@@ -1844,6 +1844,7 @@
 			"scanning": "Recherche de vos navigateurs...",
 			"none": "Aucun autre navigateur sur ce Mac. Vous pouvez passer cette étape.",
 			"allow": "Autoriser l'accès",
+			"keychainRetry": "Relancez l’importation et choisissez « Toujours autoriser ».",
 			"keychainNote": "macOS va vous demander l'autorisation de garder vos connexions : cliquez sur Autoriser.",
 			"done": "C'est fait : {list}.",
 			"nothing": "C'est fait : rien de nouveau à importer.",
