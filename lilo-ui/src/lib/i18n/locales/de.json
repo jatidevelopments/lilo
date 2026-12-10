@@ -2001,6 +2001,8 @@
 		"The sidebar is busy": "Die Seitenleiste ist beschäftigt",
 		"Retry after the sidebar drag ends.": "Versuche es nach dem Ziehen erneut.",
 		"The tab list changed": "Die Tab-Liste hat sich geändert",
+		"Supply at least one structure step.": "Gib mindestens einen Schritt zum Ordnen an.",
+		"Invalid structure step.": "Ungültiger Schritt zum Ordnen.",
 		"Load the current tab list.": "Aktuelle Tab-Liste laden.",
 		"Tab is unavailable": "Tab ist nicht verfügbar",
 		"Personal": "Privat",

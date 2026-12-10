@@ -18,6 +18,13 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("structure_batch", "Apply an ordered batch of tab and folder operations within one profile.", [
+            "steps": ["type": "array", "items": ["type": "object", "properties": [
+                "name": ["type": "string", "enum": ["tabs_move", "folder_create", "folder_rename", "folder_delete",
+                                                    "tabs_close", "tabs_archive", "tabs_dedupe"]],
+                "input": prop("object", "Arguments for the named operation.")
+            ], "required": ["name", "input"]]]
+        ], required: ["steps"]),
         tool("tabs_archive", "Archive tabs within one profile.", [
             "tabIds": ["type": "array", "items": ["type": "integer"]]
         ], required: ["tabIds"]),
@@ -263,16 +270,9 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
-        case "folder_create", "folder_rename", "folder_delete":
-            return [.text(json(try await control.janisFolderChange(name, arguments, session: session)))]
-        case "tabs_dedupe":
-            return [.text(json(try await control.janisDedupeTabs(arguments, session: session)))]
-        case "tabs_archive":
-            return [.text(json(try await control.janisCloseTabs(arguments, session: session, archive: true)))]
-        case "tabs_close":
-            return [.text(json(try await control.janisCloseTabs(arguments, session: session)))]
-        case "tabs_move":
-            return [.text(json(try await control.janisMoveTabs(arguments, session: session)))]
+        case "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "tabs_archive", "tabs_close", "tabs_move",
+             "structure_batch":
+            return [.text(json(try await control.janisStructure(name, arguments, session: session)))]
         case "tabs_list":
             let spaces = control.janisVisibleSpaces(session).map { space, tabs -> [String: Any] in
                 var entry: [String: Any] = [

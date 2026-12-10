@@ -86,6 +86,23 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
     }
 
+    func testStructureBatchRollsBackInvalidLaterStepAndCommitsValidSteps() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#batch")))
+        let folder: [String: Any] = ["name": "folder_create", "input": ["spaceId": space.id.uuidString, "name": "Batch"]]
+        let invalid: [String: Any] = ["name": "tabs_close", "input": ["tabIds": [Int.max]]]
+        let rejected = await client.callTool("structure_batch", ["steps": [folder, invalid]])
+        XCTAssertTrue(rejected.isError)
+        XCTAssertFalse(context.browserState.structuralProjection(forSpace: space.id)?.folders.contains { $0.name == "Batch" } ?? true)
+        let close: [String: Any] = ["name": "tabs_close", "input": ["tabIds": [control.number(for: tab.id)]]]
+        let committed = await client.callTool("structure_batch", ["steps": [folder, close]])
+        XCTAssertFalse(committed.isError, committed.text)
+        XCTAssertTrue(committed.text.contains("batchId"))
+        XCTAssertTrue(context.browserState.structuralProjection(forSpace: space.id)?.folders.contains { $0.name == "Batch" } ?? false)
+        XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
+    }
+
     func testTabsArchiveRejectsMissingTabAndPublishesCommittedArchive() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")

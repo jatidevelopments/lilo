@@ -1,9 +1,113 @@
 import Foundation
 
 extension AgentControl {
-    func janisMoveTabs(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
-        guard let context, let manager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator,
+    @MainActor
+    private final class StructurePlan {
+        let staged = BrowserStateStore()
+        var profileId: UUID?
+        var publications: [() -> Void] = []
+        var archives: [TabArchive.Entry] = []
+        var touched: Set<UUID> = []
+        var result: [String: String] = [:]
+        var checks: [() -> Bool] = []
+
+        func include(_ space: Space, from live: BrowserStateStore) throws {
+            guard !space.isPrivate, profileId == nil || profileId == space.profileId else {
+                throw AgentToolError("Choose tabs from one persistent profile.".localized, code: "conflict")
+            }
+            profileId = space.profileId
+            if staged.space(id: space.id) == nil {
+                guard let snapshot = live.space(id: space.id) else {
+                    throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
+                }
+                staged.storeSpace(id: space.id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
+            }
+        }
+    }
+
+    func janisStructure(_ name: String, _ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+        let steps: [[String: Any]]
+        if name == "structure_batch" {
+            guard let supplied = arguments["steps"] as? [[String: Any]], !supplied.isEmpty else {
+                throw AgentToolError("Supply at least one structure step.".localized, code: "unsupported")
+            }
+            steps = supplied
+        } else {
+            steps = [["name": name, "input": arguments]]
+        }
+        guard let context, let coordinator = context.sessionPersistenceCoordinator,
               let commander = context.windows.activeWindow else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
+        let plan = StructurePlan()
+        for step in steps {
+            guard let operation = step["name"] as? String, let input = step["input"] as? [String: Any] else {
+                throw AgentToolError("Invalid structure step.".localized, code: "unsupported")
+            }
+            switch operation {
+            case "tabs_move":
+                try janisPlanMove(input, session: session, plan: plan, commander: commander)
+            case "folder_create", "folder_rename", "folder_delete":
+                try janisPlanFolder(operation, input, session: session, plan: plan, commander: commander)
+            case "tabs_close", "tabs_archive":
+                try janisPlanClose(input, session: session, plan: plan, commander: commander, archive: operation == "tabs_archive")
+            case "tabs_dedupe":
+                try janisPlanDedupe(input, session: session, plan: plan, commander: commander)
+            default:
+                throw AgentToolError("Invalid structure step.".localized, code: "unsupported")
+            }
+        }
+        let states = plan.staged.persistableSpaceTabStates().filter { plan.touched.contains($0.spaceId) }
+        guard !states.isEmpty, let profileId = plan.profileId else { return plan.result }
+        let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
+        let batchId = UUID()
+        do {
+            try await coordinator.persistStructureBatch(
+                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
+                prepare: {
+                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
+                    }
+                    guard plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
+                    return states
+                },
+                archives: { plan.archives },
+                publish: {
+                    if !plan.archives.isEmpty { context.deliverJanisArchives(profileId: profileId) }
+                    for publish in plan.publications { publish() }
+                }
+            )
+        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
+            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
+        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
+                SpaceTabStateStore.StructureWriteError.staleSpace {
+            throw Self.janisStructureConflict
+        }
+        guard states.allSatisfy({ entry in
+            context.browserState.spaceTabState(forSpace: entry.spaceId)?.tree == entry.state.tree
+        }) else {
+            throw AgentToolError("The browser could not complete the action", code: "unclear_outcome",
+                                 nextStep: "Load the current tab list.".localized)
+        }
+        plan.result["batchId"] = batchId.uuidString
+        return plan.result
+    }
+
+    static var janisStructureConflict: AgentToolError {
+        AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+    }
+
+    private func janisStagedTarget(_ number: Int, session: AgentSession, plan: StructurePlan) -> (Space, Tab, Bool)? {
+        guard let (source, tab, owned) = janisTarget(number, session: session) else { return nil }
+        guard plan.staged.space(id: source.id) != nil else { return (source, tab, owned) }
+        guard let (spaceId, moved) = plan.staged.durableTab(for: tab.id), !moved.isClosed,
+              let destination = context?.spaceManager?.space(with: spaceId) else { return nil }
+        return (destination, moved, owned)
+    }
+
+    private func janisPlanMove(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
+                               commander: MainWindowController) throws {
+        guard let context, let manager = context.spaceManager, let coordinator = context.sessionPersistenceCoordinator else {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
         }
         let visible = janisVisibleSpaces(session)
@@ -19,95 +123,67 @@ extension AgentControl {
             throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
         }
         let targets = try numbers.map { number -> (Space, Tab) in
-            guard let (source, tab, _) = janisTarget(number, session: session) else { throw janisMissingTabs(session) }
+            guard let (source, tab, _) = janisStagedTarget(number, session: session, plan: plan) else { throw janisMissingTabs(session) }
             guard !source.isPrivate, source.profileId == destination.profileId else {
                 throw AgentToolError("Tabs can only move within their profile".localized, code: "conflict",
                                      nextStep: "Choose a destination in the same profile.".localized)
             }
             return (source, tab)
         }
-        let spaceIds = Set(targets.map { $0.0.id }).union([spaceId])
-        let expected = try coordinator.structureRevisions(for: spaceIds, inProfile: destination.profileId)
-        let batchId = UUID()
+        try plan.include(destination, from: context.browserState)
+        for (source, _) in targets { try plan.include(source, from: context.browserState) }
+        let staged = plan.staged
+        plan.touched.formUnion(targets.map { $0.0.id })
+        plan.touched.insert(spaceId)
         var placements: [BrowserCommand] = []
-        do {
-            try await coordinator.persistStructureBatch(
-                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: destination.profileId,
-                prepare: {
-                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
-                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
-                    }
-                    let staged = BrowserStateStore()
-                    for id in spaceIds {
-                        guard let snapshot = context.browserState.space(id: id) else { throw self.janisMissingTabs(session) }
-                        staged.storeSpace(id: id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
-                    }
-                    let destinationTab = staged.space(id: spaceId)?.spaceTab
-                    if let folderId {
-                        guard let folder = destinationTab?.folder(id: folderId), !folder.isSplit, folder.lock == nil,
-                              self.janisWholeBrowser(session) || session.folders.values.contains(folderId) else {
-                            throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
-                        }
-                    } else if !self.janisWholeBrowser(session) {
-                        throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
-                    }
-                    for (source, tab) in targets {
-                        if source.id != spaceId {
-                            try staged.mutate(.moveTabToSpace(tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true))
-                        }
-                        guard let section = folderId.flatMap({ destinationTab?.section(of: $0) })
-                                ?? staged.space(id: spaceId)?.spaceTab.section(of: tab.id) else {
-                            throw self.janisMissingTabs(session)
-                        }
-                        let placement = BrowserCommand.moveSidebarItem(
-                            spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: section, insert: .index(Int.max)
+        let destinationTab = staged.space(id: spaceId)?.spaceTab
+        if let folderId {
+            guard let folder = destinationTab?.folder(id: folderId), !folder.isSplit, folder.lock == nil,
+                  self.janisWholeBrowser(session) || session.folders.values.contains(folderId) else {
+                throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
+            }
+        } else if !self.janisWholeBrowser(session) {
+            throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
+        }
+        for (source, tab) in targets {
+            if source.id != spaceId {
+                try staged.mutate(.moveTabToSpace(tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true))
+            }
+            guard let section = folderId.flatMap({ destinationTab?.section(of: $0) })
+                    ?? staged.space(id: spaceId)?.spaceTab.section(of: tab.id) else {
+                throw self.janisMissingTabs(session)
+            }
+            let placement = BrowserCommand.moveSidebarItem(
+                spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: section, insert: .index(Int.max)
+            )
+            try staged.mutate(placement)
+            placements.append(placement)
+        }
+        plan.publications.append {
+            for ((source, tab), placement) in zip(targets, placements) {
+                if source.id != spaceId {
+                    if let host = context.windows.windows(showing: source.id).first {
+                        try? host.moveReservedItem(.tab, id: tab.id, from: source, to: destination,
+                                                  coordinator: coordinator, spaceManager: manager, committed: true)
+                    } else if let snapshot = context.browserState.space(id: source.id) {
+                        let change = try? context.browserState.mutate(.moveTabToSpace(
+                            tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true
+                        ))
+                        context.browserState.transferTabRuntime(
+                            tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId,
+                            engine: snapshot.engines[tab.id], interactionState: snapshot.interactionStates[tab.id],
+                            restoringStartedAt: snapshot.restoringTabIds[tab.id], tabAdapter: snapshot.tabAdapters[tab.id]
                         )
-                        try staged.mutate(placement)
-                        placements.append(placement)
-                    }
-                    return staged.persistableSpaceTabStates()
-                },
-                publish: {
-                    for ((source, tab), placement) in zip(targets, placements) {
-                        if source.id != spaceId {
-                            if let host = context.windows.windows(showing: source.id).first {
-                                try? host.moveReservedItem(.tab, id: tab.id, from: source, to: destination,
-                                                          coordinator: coordinator, spaceManager: manager, committed: true)
-                            } else if let snapshot = context.browserState.space(id: source.id) {
-                                let change = try? context.browserState.mutate(.moveTabToSpace(
-                                    tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId, allowsPinnedTabs: true
-                                ))
-                                context.browserState.transferTabRuntime(
-                                    tabId: tab.id, sourceSpaceId: source.id, targetSpaceId: spaceId,
-                                    engine: snapshot.engines[tab.id], interactionState: snapshot.interactionStates[tab.id],
-                                    restoringStartedAt: snapshot.restoringTabIds[tab.id], tabAdapter: snapshot.tabAdapters[tab.id]
-                                )
-                                if let change {
-                                    commander.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
-                                    commander.emitBrowserChangeToAllWindows(change)
-                                }
-                            }
+                        if let change {
+                            commander.browserRuntimeCoordinator.applyRuntimeProjection(from: change)
+                            commander.emitBrowserChangeToAllWindows(change)
                         }
-                        let host = context.windows.windows(showing: spaceId).first ?? commander
-                        _ = try? host.applyBrowserCommand(placement, structureCommitted: true)
                     }
                 }
-            )
-        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
-            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
-        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
-                SpaceTabStateStore.StructureWriteError.staleSpace {
-            if numbers.contains(where: { self.janisTarget($0, session: session) == nil }) { throw janisMissingTabs(session) }
-            throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+                let host = context.windows.windows(showing: spaceId).first ?? commander
+                _ = try? host.applyBrowserCommand(placement, structureCommitted: true)
+            }
         }
-        guard targets.allSatisfy({ _, tab in
-            guard let (owner, moved) = context.browserState.durableTab(for: tab.id) else { return false }
-            return owner == spaceId && moved.groupId == folderId
-        }) else {
-            throw AgentToolError("The browser could not complete the action", code: "unclear_outcome",
-                                 nextStep: "Load the current tab list.".localized)
-        }
-        return ["batchId": batchId.uuidString]
     }
 
     private func janisMissingTabs(_ session: AgentSession) -> AgentToolError {
@@ -115,13 +191,10 @@ extension AgentControl {
         return AgentToolError("Tab is unavailable".localized + " [" + ids.joined(separator: ", ") + "]",
                               code: "not_found", nextStep: "Load the current tab list.".localized)
     }
-}
 
-extension AgentControl {
-    func janisFolderChange(_ name: String, _ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
-        guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
-            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
-        }
+    private func janisPlanFolder(_ name: String, _ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
+                                 commander: MainWindowController) throws {
+        guard let context else { throw AgentToolError("Open a Lilo window.".localized, code: "needs_user") }
         guard let rawSpace = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawSpace),
               let space = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate })?.0,
               janisWholeBrowser(session) else {
@@ -139,40 +212,16 @@ extension AgentControl {
         } else {
             throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
         }
-        let batchId = UUID()
-        let expected = try coordinator.structureRevisions(for: [spaceId], inProfile: space.profileId)
-        var plannedCommand: BrowserCommand?
-        do {
-            try await coordinator.persistStructureBatch(
-                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: space.profileId,
-                prepare: {
-                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
-                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
-                    }
-                    guard let spaceTab = context.browserState.space(id: spaceId)?.spaceTab else {
-                        throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
-                    }
-                    let command = try Self.janisFolderCommand(name, title: title, folderId: folderId, spaceTab: spaceTab)
-                    let staged = BrowserStateStore()
-                    staged.storeSpace(id: spaceId, snapshot: .init(spaceTab: spaceTab, engines: [:]))
-                    try staged.mutate(command)
-                    plannedCommand = command
-                    return staged.persistableSpaceTabStates()
-                },
-                publish: {
-                    if let plannedCommand {
-                        let host = context.windows.windows(showing: spaceId).first ?? commander
-                        _ = try? host.applyBrowserCommand(plannedCommand, structureCommitted: true)
-                    }
-                }
-            )
-        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
-            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
-        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
-                SpaceTabStateStore.StructureWriteError.staleSpace {
-            throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+        try plan.include(space, from: context.browserState)
+        guard let spaceTab = plan.staged.space(id: spaceId)?.spaceTab else { throw Self.janisStructureConflict }
+        let command = try Self.janisFolderCommand(name, title: title, folderId: folderId, spaceTab: spaceTab)
+        try plan.staged.mutate(command)
+        plan.touched.insert(spaceId)
+        plan.publications.append {
+            let host = context.windows.windows(showing: spaceId).first ?? commander
+            _ = try? host.applyBrowserCommand(command, structureCommitted: true)
         }
-        return ["batchId": batchId.uuidString, "folderId": folderId.uuidString]
+        plan.result["folderId"] = folderId.uuidString
     }
 
     private static func janisFolderCommand(_ name: String, title: String, folderId: UUID, spaceTab: SpaceTab) throws -> BrowserCommand {
@@ -193,19 +242,21 @@ extension AgentControl {
         }
         return .deleteFolder(spaceId: spaceId, folderId: folderId)
     }
-}
 
-extension AgentControl {
-    func janisDedupeTabs(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+    private func janisPlanDedupe(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
+                                 commander: MainWindowController) throws {
         guard let context, let rawId = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawId),
-              let (space, visible) = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate }),
+              let (space, _) = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate }),
               let snapshot = context.browserState.space(id: spaceId) else {
             throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
         }
         let persistedStates = context.windows.activeWindow?.loadPersistedInteractionStates(for: space) ?? [:]
         let liveHost = context.browserState.liveHost(for: spaceId)
-        let visibleIds = Set(visible.map(\.id))
-        let projected = context.browserState.projectedSidebar(from: snapshot).tabs.filter { visibleIds.contains($0.id) }
+        let visibleIds = Set(janisVisibleSpaces(session).flatMap { $0.1 }.map(\.id))
+        try plan.include(space, from: context.browserState)
+        let projected = plan.staged.structuralProjection(forSpace: spaceId)?.tabs.filter {
+            visibleIds.contains($0.id) && !$0.isClosed
+        } ?? []
         let active = Set(context.windows.windows(showing: spaceId).compactMap { $0.tabManager.activeOpenTabId })
             .union([snapshot.spaceTab.state.activeTabId].compactMap { $0 })
         let candidates = projected.compactMap { tab -> (String, Tab)? in
@@ -223,83 +274,70 @@ extension AgentControl {
                 !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
                     && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
                     && persistedStates[tab.id] == nil && liveHost?.interactionState(for: tab.id) == nil
-                    && snapshot.spaceTab.protectingFolder(of: tab.id) == nil
+                    && plan.staged.space(id: spaceId)?.spaceTab.protectingFolder(of: tab.id) == nil
             }
         }
-        guard !duplicates.isEmpty else { return ["closed": "0"] }
-        return try await janisCloseTabs(["tabIds": duplicates.map { number(for: $0.id) }], session: session, dedupe: true)
+        plan.result["closed"] = String(duplicates.count)
+        guard !duplicates.isEmpty else { return }
+        try janisPlanClose(["tabIds": duplicates.map { number(for: $0.id) }], session: session, plan: plan,
+                           commander: commander, dedupe: true)
     }
 
-    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession, dedupe: Bool = false, archive: Bool = false) async throws -> [String: String] {
-        guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
-            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
-        }
+    private func janisPlanClose(_ arguments: [String: Any], session: AgentSession, plan: StructurePlan,
+                                commander: MainWindowController, dedupe: Bool = false, archive: Bool = false) throws {
+        guard let context else { throw AgentToolError("Open a Lilo window.".localized, code: "needs_user") }
         guard let numbers = arguments["tabIds"] as? [Int], !numbers.isEmpty, Set(numbers).count == numbers.count else {
             throw AgentToolError("Supply unique tab IDs.".localized, code: "unsupported")
         }
         let targets = try numbers.map { number -> (Space, Tab) in
-            guard let (space, tab, _) = janisTarget(number, session: session) else { throw janisMissingTabs(session) }
+            guard let (space, tab, _) = janisStagedTarget(number, session: session, plan: plan) else { throw janisMissingTabs(session) }
             return (space, tab)
         }
         guard let profileId = targets.first?.0.profileId,
               targets.allSatisfy({ !$0.0.isPrivate && $0.0.profileId == profileId }) else {
             throw AgentToolError("Choose tabs from one persistent profile.".localized, code: "conflict")
         }
-        let spaceIds = Set(targets.map { $0.0.id })
-        let expected = try coordinator.structureRevisions(for: spaceIds, inProfile: profileId)
-        let batchId = UUID()
-        var entries: [TabArchive.Entry] = []
-        do {
-            try await coordinator.persistStructureBatch(
-                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: profileId,
-                prepare: {
-                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
-                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
-                    }
-                    let staged = BrowserStateStore()
-                    for id in spaceIds {
-                        guard let snapshot = context.browserState.space(id: id) else { throw self.janisMissingTabs(session) }
-                        staged.storeSpace(id: id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
-                    }
-                    for (space, tab) in targets {
-                        if dedupe, let snapshot = context.browserState.space(id: space.id),
-                           context.browserState.displayedTabIds.contains(tab.id) || snapshot.interactionStates[tab.id] != nil
-                               || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
-                            throw AgentToolError("The tab list changed".localized, code: "conflict",
-                                                 nextStep: "Load the current tab list.".localized)
-                        }
-                        if archive {
-                            guard let url = tab.url, !tab.isClosed, !tab.isPinned, !tab.isBookmarked,
-                                  !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id)) else {
-                                throw AgentToolError("The tab list changed".localized, code: "conflict",
-                                                     nextStep: "Load the current tab list.".localized)
-                            }
-                            entries.append(.init(spaceId: space.id, url: url, title: tab.title))
-                        }
-                        try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
-                    }
-                    return staged.persistableSpaceTabStates()
-                },
-                archives: { entries },
-                publish: {
-                    if archive { context.deliverJanisArchives(profileId: profileId) }
-                    for (space, tab) in targets {
-                        if let host = context.windows.windows(showing: space.id).first {
-                            host.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false, structureCommitted: true)
-                        } else {
-                            context.browserState.discardParkedEngines([tab.id], spaceId: space.id) { context.discardEngine($0) }
-                            _ = try? commander.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: tab.id), structureCommitted: true)
-                        }
-                    }
+        for (space, _) in targets { try plan.include(space, from: context.browserState) }
+        let staged = plan.staged
+        plan.touched.formUnion(targets.map { $0.0.id })
+        for (space, tab) in targets {
+            if dedupe, let snapshot = context.browserState.space(id: space.id),
+               context.browserState.displayedTabIds.contains(tab.id) || snapshot.interactionStates[tab.id] != nil
+                   || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
+                throw AgentToolError("The tab list changed".localized, code: "conflict",
+                                     nextStep: "Load the current tab list.".localized)
+            }
+            if archive {
+                guard let url = tab.url, !tab.isClosed, !tab.isPinned, !tab.isBookmarked,
+                      !context.isBusy(tab, engine: context.browserState.liveEngine(forTab: tab.id)) else {
+                    throw AgentToolError("The tab list changed".localized, code: "conflict",
+                                         nextStep: "Load the current tab list.".localized)
                 }
-            )
-        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
-            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
-        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
-                SpaceTabStateStore.StructureWriteError.staleSpace {
-            if numbers.contains(where: { self.janisTarget($0, session: session) == nil }) { throw janisMissingTabs(session) }
-            throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+                plan.archives.append(.init(spaceId: space.id, url: url, title: tab.title))
+            }
+            try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
         }
-        return ["batchId": batchId.uuidString]
+        if dedupe || archive {
+            plan.checks.append {
+                targets.allSatisfy { _, tab in
+                    guard let (liveSpace, liveTab) = context.browserState.durableTab(for: tab.id) else { return false }
+                    let engine = context.browserState.liveEngine(forTab: tab.id)
+                    if archive { return !context.isBusy(liveTab, engine: engine) }
+                    return !context.browserState.displayedTabIds.contains(tab.id)
+                        && context.browserState.space(id: liveSpace)?.interactionStates[tab.id] == nil
+                        && engine?.isFormDirty != true
+                }
+            }
+        }
+        plan.publications.append {
+            for (space, tab) in targets {
+                if let host = context.windows.windows(showing: space.id).first {
+                    host.closeTabStateFirst(id: tab.id, undoable: false, askingPage: false, structureCommitted: true)
+                } else {
+                    context.browserState.discardParkedEngines([tab.id], spaceId: space.id) { context.discardEngine($0) }
+                    _ = try? commander.applyBrowserCommand(.closeTab(spaceId: space.id, tabId: tab.id), structureCommitted: true)
+                }
+            }
+        }
     }
 }

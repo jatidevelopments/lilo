@@ -2001,6 +2001,8 @@
 		"The sidebar is busy": "The sidebar is busy",
 		"Retry after the sidebar drag ends.": "Retry after the sidebar drag ends.",
 		"The tab list changed": "The tab list changed",
+		"Supply at least one structure step.": "정리 단계를 하나 이상 지정하세요.",
+		"Invalid structure step.": "잘못된 정리 단계입니다.",
 		"Load the current tab list.": "Load the current tab list.",
 		"Tab is unavailable": "Tab is unavailable",
 		"Personal": "개인",

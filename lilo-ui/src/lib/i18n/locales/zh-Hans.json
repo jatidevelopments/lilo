@@ -2001,6 +2001,8 @@
 		"The sidebar is busy": "The sidebar is busy",
 		"Retry after the sidebar drag ends.": "Retry after the sidebar drag ends.",
 		"The tab list changed": "The tab list changed",
+		"Supply at least one structure step.": "请至少提供一个整理步骤。",
+		"Invalid structure step.": "整理步骤无效。",
 		"Load the current tab list.": "Load the current tab list.",
 		"Tab is unavailable": "Tab is unavailable",
 		"Personal": "私人",

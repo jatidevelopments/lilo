@@ -2001,6 +2001,8 @@
 		"The sidebar is busy": "The sidebar is busy",
 		"Retry after the sidebar drag ends.": "Retry after the sidebar drag ends.",
 		"The tab list changed": "The tab list changed",
+		"Supply at least one structure step.": "Podaj co najmniej jeden krok porządkowania.",
+		"Invalid structure step.": "Nieprawidłowy krok porządkowania.",
 		"Load the current tab list.": "Load the current tab list.",
 		"Tab is unavailable": "Tab is unavailable",
 		"Personal": "Prywatny",
