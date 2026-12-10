@@ -44,11 +44,12 @@ final class JanisNoteToolTests: XCTestCase {
 final class JanisNoteConsentTests: AgentToolTestCase {
     func testWriteDenialAndVersionChangeLeaveTheFileUntouched() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let vault = root.appendingPathComponent("Vault")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let notes = JanisNotes(root: root)
+        let notes = JanisNotes(root: vault, journal: root.appendingPathComponent("Journal"))
         control.janisNotesOverride = notes
-        let file = root.appendingPathComponent("Note.md")
+        let file = vault.appendingPathComponent("Note.md")
         try Data("base".utf8).write(to: file)
         let arguments = ["path": "Note.md", "mode": "append", "text": "addition", "operationId": UUID().uuidString]
 
