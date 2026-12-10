@@ -1,5 +1,6 @@
 import CryptoKit
 import PDFKit
+import WebKit
 import XCTest
 @testable import Lilo
 
@@ -132,11 +133,13 @@ final class JanisDownloadTests: AgentToolTestCase {
             ("200 OK", ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=\(filename)"], Data([1]))
         }
         defer { withExtendedLifetime(server) {} }
-        let otherID = try XCTUnwrap(context.profileManager).createProfile(name: "Other download profile").id
+        let profiles = try XCTUnwrap(context.profileManager)
+        let otherID = try profiles.createProfile(name: "Other download profile").id
         let first = try context.profileContexts.context(for: space.profileId).downloads
         let second = try context.profileContexts.context(for: otherID).downloads
-        let tab = try await newAgentTab()
-        let engine = try engine(forTab: tab)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = profiles.dataStore(for: otherID).backingStore
+        let view = WKWebView(frame: .zero, configuration: configuration)
         let manager = context.downloadManager
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/file"))
         let folder = BuildIdentity.defaultDownloadsDirectory
@@ -156,7 +159,7 @@ final class JanisDownloadTests: AgentToolTestCase {
             try? FileManager.default.removeItem(at: alternate)
         }
         XCTAssertTrue(InFlightDownloads.destinationPaths.contains(expected.standardizedFileURL.resolvingSymlinksInPath().path))
-        let item = try await manager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: second)
+        let item = try await manager.agentDownload(URLRequest(url: url), in: view, store: second)
         XCTAssertEqual(item.filename, alternate.lastPathComponent)
         await manager.cancel(id: firstId, in: first)
     }

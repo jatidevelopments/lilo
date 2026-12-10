@@ -287,8 +287,8 @@ extension WKBackend: WKDownloadDelegate {
         if let url, url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
            url.user == nil, url.password == nil { return nil }
         approvedOrigins.removeValue(forKey: download)
-        return AgentToolError("Download requires login", code: "needs_user",
-                              nextStep: "Sign in using the target tab in Lilo, then retry.".localized)
+        return AgentToolError("Download redirected outside the approved origin", code: "needs_user",
+                              nextStep: "Perform this action yourself in Lilo.".localized)
     }
 
     nonisolated func download(_ download: WKDownload, decidedPolicyForHTTPRedirection response: HTTPURLResponse,
