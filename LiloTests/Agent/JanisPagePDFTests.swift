@@ -10,6 +10,12 @@ final class JanisPagePDFTests: AgentToolTestCase {
             <section style="page-break-after: always">First printed page</section>
             <section>Second printed page</section>
             """)
+        // AppKit runs the print operation on the agent's real, attached page view.
+        let engine = try engine(forTab: number)
+        let tabId = engine.id
+        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
+        window.activateTabStateFirst(id: tabId)
+        XCTAssertNotNil(engine.wkWebView.window)
         let reply = await client.callTool("page_pdf", ["tabId": number])
         XCTAssertFalse(reply.isError, reply.text)
         let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: String])
