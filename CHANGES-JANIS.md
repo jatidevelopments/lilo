@@ -186,3 +186,11 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 - R-B1-F1: Bei abgelehntem Schlüsselbundzugriff zeigt der Teilimport einen lokalisierten Wiederholhinweis.
 
 - R-B3: Sicherungspunkte enthalten Space-Metadaten. Bei unlesbaren Tab-Daten wird der letzte verfügbare Stand atomar wiederhergestellt, der beschädigte Datensatz bleibt in Quarantäne und Lilo zeigt die Uhrzeit an.
+
+## Phase 2 · Nach dem ersten Testlauf
+
+- Die MCP-Liste führt 52 Werkzeuge. `tabs_close_mcp` bleibt der vorhandene Einzelaufruf. `tabs_close` schließt mehrere Tabs als einen dauerhaften Batch und meldet ungespeicherte Eingaben oder registrierte Beforeunload-Handler vor dem Commit. Die neuen Meldungen stehen in allen 15 Sprachkatalogen.
+- Undo prüft die aktuelle Ordnerfreigabe. Checkpoints gleichen offene Tabs über dauerhafte Spaces desselben Profils zuerst nach ID, dann nach URL ab. Die automatische Sicherung ist an der Zehn-Minuten-Grenze wieder fällig. Bei fehlerhafter `rules.yaml` bleibt der letzte gültige Stand aktiv und die Warnung nennt die Zeile.
+- Die Archivzustellung synchronisiert Datei und Verzeichnis vor dem Entfernen des SQLite-Journaleintrags. Schlägt die Zustellung fehl, bleibt der Batch bestätigt und meldet `archivePending`. Bei Undo liefert das Journal auch die durch das Space-Limit verdrängten Archiveinträge aus.
+- Downloads im persönlichen Profil bleiben an die genehmigte Origin gebunden. WebKit- und URLSession-Downloads teilen Zielpfadreservierungen über Profile hinweg. Agenten-Dateinamen müssen eine einzelne Pfadkomponente sein. Abbruchtest und Profilkonflikttest prüfen geschriebene Bytes beziehungsweise überlappende Downloads.
+- Die Tests zum Verwerfen und Deduplizieren verwenden einen Hintergrund-Tab beziehungsweise dauerhafte URLs ohne Navigation. Beim PDF zeigte das xcresult einen Timeout nach 120 Sekunden. Der Spindump enthält keine Samples, und der Druckcode ist gegenüber der Phase-1-Implementierung unverändert. Der PDF-Test aktiviert den Tab jetzt vor dem Druck explizit in einem Fenster. Der zentrale Lauf prüft, ob der Timeout damit entfällt.
