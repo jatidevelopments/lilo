@@ -55,6 +55,78 @@ final class SpaceTabStateStoreTests: XCTestCase {
         XCTAssertEqual(try store.load(spaceId: spaceId), state)
     }
 
+    func testStructureBatchIsAllOrNothingAcrossReopen() throws {
+        let path = NSTemporaryDirectory() + UUID().uuidString + ".db"
+        defer {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: path + suffix)
+            }
+        }
+        let ids = (0..<4).map { _ in UUID() }.sorted { $0.uuidString < $1.uuidString }
+        let before = ids.enumerated().map { index, id in
+            let children = (0..<(index < 2 ? 8 : 7)).map { tabIndex in
+                StoredSidebarNode.tab(Self.storedTab(
+                    id: UUID(), url: "https://example.com/\(index)/\(tabIndex)", title: "Tab \(tabIndex)"
+                ))
+            }
+            let folder = StoredFolder(id: UUID(), name: "Folder \(index)", color: "#123456", isCollapsed: false, children: children)
+            let tree = StoredSidebarTree(pinned: [], unpinned: [.folder(folder)], bookmarked: [])
+            return (spaceId: id, state: SpaceTabState(activeTabId: nil, activationHistory: [], tree: tree))
+        }
+        let after = before.map { entry in
+            var state = entry.state
+            if case .folder(var folder)? = state.tree.unpinned.first {
+                folder.children.reverse()
+                state.tree.unpinned = [.folder(folder)]
+            }
+            return (spaceId: entry.spaceId, state: state)
+        }
+
+        let writer = try DatabasePool(path: path)
+        try Migrations.migrateProfile(writer)
+        let store = SpaceTabStateStore(dbPool: writer)
+        try store.saveMany(before)
+        let batch = SpaceTabStateStore.StructureBatch(
+            id: UUID(), owner: "fixture", revisions: try store.structureRevisions(for: Set(ids))
+        )
+        try writer.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER rejectBatch BEFORE UPDATE ON spaceTabStates
+                WHEN OLD.spaceId = '\(ids[1].uuidString)'
+                BEGIN SELECT RAISE(ABORT, 'interrupted batch'); END
+                """)
+        }
+        XCTAssertThrowsError(try store.saveStructureBatch(batch, states: after))
+        try writer.close()
+        try assertStructureOnDisk(path: path, expected: before, journalCount: 0)
+
+        let retry = try DatabasePool(path: path)
+        try retry.write { db in try db.execute(sql: "DROP TRIGGER rejectBatch") }
+        let reopenedStore = SpaceTabStateStore(dbPool: retry)
+        try reopenedStore.saveStructureBatch(batch, states: after)
+        let stale = SpaceTabStateStore.StructureBatch(id: UUID(), owner: "another fixture", revisions: batch.revisions)
+        XCTAssertThrowsError(try reopenedStore.saveStructureBatch(stale, states: before)) {
+            XCTAssertEqual($0 as? SpaceTabStateStore.StructureWriteError, .staleSpace(ids[0]))
+        }
+        try retry.close()
+        try assertStructureOnDisk(path: path, expected: after, journalCount: 1)
+    }
+
+    private func assertStructureOnDisk(
+        path: String, expected: [(spaceId: UUID, state: SpaceTabState)], journalCount: Int
+    ) throws {
+        let reader = try DatabasePool(path: path)
+        let store = SpaceTabStateStore(dbPool: reader)
+        for entry in expected {
+            XCTAssertEqual(try store.load(spaceId: entry.spaceId), SpaceTabStateRepair.repaired(entry.state))
+        }
+        try reader.read { db in
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM janisStructureBatches"), journalCount)
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM janisStructureBatchSpaces"), journalCount * expected.count)
+        }
+        try reader.close()
+    }
+
     func testUnsupportedCodecThrows() throws {
         let spaceId = UUID()
         try dbPool.write { db in
