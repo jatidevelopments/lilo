@@ -1,4 +1,7 @@
 {
+  "folder_create": "Creates a folder and returns its ID and the committed batch ID.",
+  "folder_rename": "Renames an existing folder in its Space.",
+  "folder_delete": "Deletes an empty folder. Move or archive its tabs first if it contains any.",
   "tabs_move": "Moves tabs to a Space or folder in the same profile and returns the committed batch ID.",
   "page_pdf": "Prints the target page to an A4 PDF in Downloads/lilo and returns the file path.",
   "tabs_list": "Lists accessible Spaces and tabs across profiles in Whole Browser mode.",

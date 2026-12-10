@@ -109,3 +109,81 @@ extension AgentControl {
                               code: "not_found", nextStep: "Load the current tab list.".localized)
     }
 }
+
+extension AgentControl {
+    func janisFolderChange(_ name: String, _ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+        guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
+            throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
+        }
+        guard let rawSpace = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawSpace),
+              let space = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate })?.0,
+              janisWholeBrowser(session) else {
+            throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
+        }
+        let title = (arguments["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if name != "folder_delete", title.isEmpty {
+            throw AgentToolError("Enter a folder name.".localized, code: "unsupported")
+        }
+        let folderId: UUID
+        if name == "folder_create" {
+            folderId = UUID()
+        } else if let rawFolder = arguments["folderId"] as? String, let id = UUID(uuidString: rawFolder) {
+            folderId = id
+        } else {
+            throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
+        }
+        let batchId = UUID()
+        let expected = try coordinator.structureRevisions(for: [spaceId], inProfile: space.profileId)
+        var plannedCommand: BrowserCommand?
+        do {
+            try await coordinator.persistStructureBatch(
+                id: batchId, owner: session.id.uuidString, expected: expected, inProfile: space.profileId,
+                prepare: {
+                    guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                        throw AgentToolError("Agent actions are stopped", code: "needs_user")
+                    }
+                    guard let spaceTab = context.browserState.space(id: spaceId)?.spaceTab else {
+                        throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
+                    }
+                    let command = try Self.janisFolderCommand(name, title: title, folderId: folderId, spaceTab: spaceTab)
+                    let staged = BrowserStateStore()
+                    staged.storeSpace(id: spaceId, snapshot: .init(spaceTab: spaceTab, engines: [:]))
+                    try staged.mutate(command)
+                    plannedCommand = command
+                    return staged.persistableSpaceTabStates()
+                },
+                publish: {
+                    if let plannedCommand {
+                        let host = context.windows.windows(showing: spaceId).first ?? commander
+                        _ = try? host.applyBrowserCommand(plannedCommand, structureCommitted: true)
+                    }
+                }
+            )
+        } catch SessionPersistenceCoordinator.StructureReservationError.busy {
+            throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
+        } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
+                SpaceTabStateStore.StructureWriteError.staleSpace {
+            throw AgentToolError("The tab list changed".localized, code: "conflict", nextStep: "Load the current tab list.".localized)
+        }
+        return ["batchId": batchId.uuidString, "folderId": folderId.uuidString]
+    }
+
+    private static func janisFolderCommand(_ name: String, title: String, folderId: UUID, spaceTab: SpaceTab) throws -> BrowserCommand {
+        let spaceId = spaceTab.spaceId
+        if name == "folder_create" {
+            return .createFolder(spaceId: spaceId, folder: TabFolder(id: folderId, spaceId: spaceId, name: title), section: .unpinned)
+        }
+        guard let folder = spaceTab.folder(id: folderId), folder.lock == nil else {
+            throw AgentToolError("Destination folder is unavailable".localized, code: "not_found")
+        }
+        if name == "folder_rename" {
+            return .updateFolder(spaceId: spaceId, folderId: folderId, name: title, color: folder.color, isCollapsed: folder.isCollapsed)
+        }
+        let count = spaceTab.tabIds(inFolder: folderId).count
+        guard count == 0 else {
+            throw AgentToolError(String(format: "Folder contains %lld tabs.".localized, Int64(count)), code: "conflict",
+                                 nextStep: "Move or archive the tabs first.".localized)
+        }
+        return .deleteFolder(spaceId: spaceId, folderId: folderId)
+    }
+}

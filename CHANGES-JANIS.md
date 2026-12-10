@@ -151,3 +151,4 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 
 - `tabs_move` speichert Quell- und Ziel-Spaces desselben Profils in einer Transaktion und verwendet die native Tab-Verschiebung.
 - `space_create` entfällt: Die Koordination erfasst Tab-Zustände in der Profildatenbank, während Space-Metadaten separat gespeichert werden.
+- `folder_create`, `folder_rename` und `folder_delete` verwenden die nativen Ordnerbefehle mit transaktionaler Speicherung. Löschen setzt einen leeren Ordner voraus.

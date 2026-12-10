@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} auswählen"
 	},
 	"native": {
+		"Enter a folder name.": "Gib einen Ordnernamen ein.",
+		"Folder contains %lld tabs.": "Ordner enthält %lld Tabs.",
+		"Move or archive the tabs first.": "Verschiebe oder archiviere zuerst die Tabs.",
 		"Open a Lilo window.": "Öffne ein Lilo-Fenster.",
 		"Destination Space is unavailable": "Ziel-Space ist nicht verfügbar",
 		"Supply unique tab IDs.": "Gib eindeutige Tab-IDs an.",

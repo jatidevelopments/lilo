@@ -29,4 +29,31 @@ final class JanisStructureTests: AgentToolTestCase {
         let reply = await client.callTool("tabs_move", ["tabIds": [control.number(for: tab.id)], "spaceId": space.id.uuidString])
         XCTAssertEqual(reply.meta["lilo/errorCode"] as? String, "busy")
     }
+
+    func testFolderCreateRenameAndDeleteRequireAnEmptyFolder() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let args = ["spaceId": space.id.uuidString]
+        let created = await client.callTool("folder_create", args.merging(["name": "Fixture"]) { _, new in new })
+        XCTAssertFalse(created.isError, created.text)
+        let folders = context.browserState.structuralProjection(forSpace: space.id)?.folders ?? []
+        let folder = try XCTUnwrap(folders.first { $0.name == "Fixture" })
+        let folderArgs = ["spaceId": space.id.uuidString, "folderId": folder.id.uuidString]
+        let renamed = await client.callTool("folder_rename", folderArgs.merging(["name": "Renamed"]) { _, new in new })
+        XCTAssertFalse(renamed.isError, renamed.text)
+        XCTAssertEqual(context.browserState.space(id: space.id)?.spaceTab.folder(id: folder.id)?.name, "Renamed")
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#folder")))
+        let moved = await client.callTool("tabs_move", [
+            "tabIds": [control.number(for: tab.id)], "spaceId": space.id.uuidString, "folderId": folder.id.uuidString
+        ])
+        XCTAssertFalse(moved.isError, moved.text)
+        let nonempty = await client.callTool("folder_delete", folderArgs)
+        XCTAssertEqual(nonempty.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertTrue(nonempty.text.contains("1"))
+        let removed = await client.callTool("tabs_move", ["tabIds": [control.number(for: tab.id)], "spaceId": space.id.uuidString])
+        XCTAssertFalse(removed.isError, removed.text)
+        let deleted = await client.callTool("folder_delete", folderArgs)
+        XCTAssertFalse(deleted.isError, deleted.text)
+        XCTAssertNil(context.browserState.space(id: space.id)?.spaceTab.folder(id: folder.id))
+    }
 }

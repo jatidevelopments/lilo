@@ -1988,6 +1988,9 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
+		"Enter a folder name.": "Enter a folder name.",
+		"Folder contains %lld tabs.": "Folder contains %lld tabs.",
+		"Move or archive the tabs first.": "Move or archive the tabs first.",
 		"Open a Lilo window.": "Open a Lilo window.",
 		"Destination Space is unavailable": "Destination Space is unavailable",
 		"Supply unique tab IDs.": "Supply unique tab IDs.",

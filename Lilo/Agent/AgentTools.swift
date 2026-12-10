@@ -9,6 +9,12 @@ enum AgentTools {
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
+        tool("folder_create", "Create a folder in a Space.",
+             ["spaceId": prop("string", "Space ID."), "name": prop("string", "Folder name.")], required: ["spaceId", "name"]),
+        tool("folder_rename", "Rename a folder.",
+             ["spaceId": prop("string", "Space ID."), "folderId": prop("string", "Folder ID."), "name": prop("string", "New folder name.")], required: ["spaceId", "folderId", "name"]),
+        tool("folder_delete", "Delete an empty folder.",
+             ["spaceId": prop("string", "Space ID."), "folderId": prop("string", "Folder ID.")], required: ["spaceId", "folderId"]),
         tool("tabs_move", "Move tabs within a profile.", [
             "tabIds": ["type": "array", "items": ["type": "integer"]],
             "spaceId": prop("string", "Destination Space ID."),
@@ -248,6 +254,8 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "folder_create", "folder_rename", "folder_delete":
+            return [.text(json(try await control.janisFolderChange(name, arguments, session: session)))]
         case "tabs_move":
             return [.text(json(try await control.janisMoveTabs(arguments, session: session)))]
         case "tabs_list":
@@ -259,6 +267,10 @@ enum AgentTools {
                 if !space.isPrivate {
                     entry["name"] = space.name
                     entry["spaceId"] = space.id.uuidString
+                    if control.janisWholeBrowser(session) {
+                        let folders = control.context?.browserState.structuralProjection(forSpace: space.id)?.folders ?? []
+                        entry["folders"] = folders.filter { $0.lock == nil }.map { ["folderId": $0.id.uuidString, "name": $0.name] }
+                    }
                 }
                 return entry
             }
