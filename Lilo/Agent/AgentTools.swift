@@ -330,7 +330,7 @@ enum AgentTools {
             }
             try Task.checkCancellation()
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
-            let path = try JanisPagePDF.save(view, in: folder)
+            let path = try await JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
         case "rules_explain":
             return [.text(json(try control.janisExplainRules(arguments)))]

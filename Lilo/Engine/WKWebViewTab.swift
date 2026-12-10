@@ -1047,7 +1047,7 @@ final class WKWebViewTab: NSObject {
             unsafe op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
             return
         }
-        let proxy = PrintCompletionProxy { [weak self] in
+        let proxy = PrintCompletionProxy { [weak self] _ in
             self?.pendingPrintProxy = nil
             completion()
         }
@@ -2911,17 +2911,17 @@ final class PrintOptionsController: NSViewController, NSPrintPanelAccessorizing 
 /// print parks the block that resumes the page here until the panel closes.
 @MainActor
 final class PrintCompletionProxy: NSObject {
-    private let completion: () -> Void
+    private let completion: (Bool) -> Void
 
-    init(completion: @escaping () -> Void) {
+    init(completion: @escaping (Bool) -> Void) {
         self.completion = completion
     }
 
-    @objc func printOperationDidRun(
+    @objc nonisolated func printOperationDidRun(
         _ operation: NSPrintOperation,
         success: Bool,
         contextInfo: UnsafeMutableRawPointer?
     ) {
-        completion()
+        Task { @MainActor in completion(success) }
     }
 }
