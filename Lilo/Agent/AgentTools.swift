@@ -571,7 +571,9 @@ enum AgentTools {
                 let visits = visible.flatMap { space, tabs in
                     let ids = Set(tabs.map(\.id))
                     return (control.janisContextVisits[space.id] ?? []).filter { visit in
-                        whole || visit.tabId.map(ids.contains) == true
+                        // Own scope uses the currently visible tabs, including for history.
+                        // Whole-browser history includes closed tabs except in the isolated space.
+                        (whole && space.id != session.isolatedSpaceId) || visit.tabId.map(ids.contains) == true
                     }
                 }
                 result["recentPages"] = visits.sorted { $0.date > $1.date }.prefix(10).map {
