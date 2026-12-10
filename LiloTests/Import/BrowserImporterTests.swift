@@ -7,6 +7,7 @@ final class BrowserImporterTests: XCTestCase {
     private var home: URL!
     private var spaceId = UUID()
     private var profileId = UUID()
+    private let personalProfileId = UUID()
     private var tree = StoredSidebarTree.empty
     private var loadedTrees: [UUID: StoredSidebarTree] = [:]
     private var applied: [BrowserCommand] = []
@@ -80,8 +81,24 @@ final class BrowserImporterTests: XCTestCase {
             pinnedExtensions: { [] },
             pinExtensions: { _ in },
             otherBookmarksTitle: { "Other Bookmarks (\($0))" },
-            warmFavicons: { _ in }
+            warmFavicons: { _ in },
+            personalProfileId: { [unowned self] in personalProfileId }
         ), home: home)
+    }
+
+    func testBrowserOSBookmarksLandInThePersonalProfile() async throws {
+        let support = home.appendingPathComponent("Library/Application Support")
+        let browserOS = support.appendingPathComponent("BrowserOS")
+        try FileManager.default.createDirectory(at: browserOS, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: support.appendingPathComponent("Google/Chrome/Default"), to: browserOS.appendingPathComponent("Default"))
+        let sources = BrowserImportScanner.scan(home: home, isInstalled: { $0 == "com.browseros.BrowserOS" })
+        let selection = BrowserImporter.Selection(sourceId: "browseros", profileId: "Default", kinds: [.bookmarks], extensionIds: [])
+        let summary = await importer().run([selection], sources: sources) { _ in }
+        XCTAssertEqual(summary.first?.imported, 3)
+        XCTAssertEqual(summary.first?.skipped, 0)
+        let target = try XCTUnwrap(createdSpaces.first)
+        XCTAssertEqual(spaceProfiles[target], personalProfileId)
+        XCTAssertTrue(applied.isEmpty)
     }
 
     func testImportsBarAndOtherBookmarksIntoTheActiveSpaceOnce() async {

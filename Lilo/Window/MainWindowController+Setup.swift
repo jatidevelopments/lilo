@@ -638,7 +638,8 @@ extension MainWindowController {
                 warmFavicons: { [weak self] entries in
                     guard let self, let profileId = profileContext?.profileId else { return }
                     entries.forEach { self.context.faviconService.warmIfAbsent(host: $0.host, dataURL: $0.dataURL, dominantColor: $0.dominantColor, partition: profileId) }
-                }
+                },
+                personalProfileId: { [weak self] in self?.context.profileManager?.defaultProfile?.id } // janis: BrowserOS target.
             ))
         }))
         // As in Chrome, a revoked permission stops what the origin's pages in this profile use: capture, location watches.

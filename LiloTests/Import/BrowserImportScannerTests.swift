@@ -49,6 +49,18 @@ final class BrowserImportScannerTests: XCTestCase {
         XCTAssertEqual(sources[1].profiles.first?.kinds, [.bookmarks, .history])
     }
 
+    func testBrowserOSUsesItsOwnChromiumProfileAndKeychainService() throws {
+        let root = "Library/Application Support/BrowserOS"
+        try touch("\(root)/Default/Bookmarks", "{}")
+        let sources = BrowserImportScanner.scan(home: home, isInstalled: { $0 == "com.browseros.BrowserOS" })
+        let source = try XCTUnwrap(sources.first)
+        XCTAssertEqual(sources.map(\.id), ["browseros"])
+        XCTAssertEqual(source.family, .chromium)
+        XCTAssertEqual(source.rootURL.path, home.appendingPathComponent(root).path)
+        XCTAssertEqual(source.keychainService, "BrowserOS Safe Storage")
+        XCTAssertEqual(source.profiles.map(\.id), ["Default"])
+    }
+
     func testChromeWithOnlyAProfile1IsFound() throws {
         try writeChromeWithProfile1Only()
 

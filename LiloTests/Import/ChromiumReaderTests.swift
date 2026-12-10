@@ -88,6 +88,7 @@ final class ChromiumReaderTests: XCTestCase {
         }
         let result = ChromiumReader.read(profile: profile, kinds: [.cookies], arc: nil, password: { "pw" })
         XCTAssertEqual(result.bundle.cookies.map(\.value), ["own"])
+        XCTAssertEqual(result.bundle.skippedCookies, 1)
     }
 
     func testListsOnlyWebStoreExtensionsWithLocalizedNames() throws {

@@ -9,7 +9,9 @@ enum AgentTools {
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
-        tool("tabs_list", "List accessible Spaces, profiles and tabs. Whole Browser access is read-only outside your own area.", [:]),
+        tool("tabs_list", "List accessible Spaces, profiles and tabs.", [:]),
+        // janis: Export via the same AppKit print operation as Print Page.
+        tool("page_pdf", "Save the target page as an A4 PDF in Downloads/lilo.", ["tabId": prop("integer", "Target tab ID.")], required: ["tabId"]),
         tool("tabs_context_mcp", """
             Get context information about your tab group in Lilo's Agents space. Returns all tab IDs inside the group if it \
             exists. You must get the context at least once before using other browser tools so you know what tabs exist. \
@@ -137,15 +139,26 @@ enum AgentTools {
                   resolved.0.id == space.id, resolved.1.id == tab.id, resolved.2 == owned,
                   !session.janisStopped, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
             return try await JanisAgentPolicy.$foreignTab.withValue(tab.id) {
-                if JanisAgentPolicy.requiresConsent(level, profile: profile) {
-                    guard control.context?.browserState.liveEngine(forTab: tab.id) != nil else {
-                        throw AgentToolError("The personal tab is closed", code: "needs_user")
+                // janis: Waking a discarded tab creates a new WebKit document.
+                if level == .read, control.context?.browserState.liveEngine(forTab: tab.id) == nil {
+                    let (_, restored) = try control.agentTab(arguments["tabId"], session: session)
+                    if tab.url != nil, !(await waitForLoad(restored, capture: control.captures[tab.id])) {
+                        try Task.checkCancellation()
+                        throw AgentToolError("Tab is still loading", code: "busy")
                     }
+                    guard control.janisTarget(arguments["tabId"], session: session)?.0.id == space.id,
+                          control.context?.browserState.liveEngine(forTab: tab.id) === restored,
+                          !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                        throw JanisAgentPolicy.changed
+                    }
+                }
+                if JanisAgentPolicy.requiresConsent(level, profile: profile) {
+                    // janis: Resolve the live engine before granting access to the restored document.
                     let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
                     let ref = (name == "read_page" ? arguments["ref_id"] : arguments["ref"]) as? String
                     let privateClick = name == "computer" && arguments["ref"] is String &&
                         ["left_click", "double_click", "triple_click"].contains(arguments["action"] as? String ?? "")
-                    let supported = privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool"].contains(name)
+                    let supported = privateClick || ["read_page", "find", "get_page_text", "form_input", "javascript_tool", "page_pdf"].contains(name)
                     if !supported {
                         if name == "computer", level == .input {
                             let frame: WKFrameInfo?
@@ -156,6 +169,7 @@ enum AgentTools {
                         }
                         throw AgentToolError("This tool cannot be restricted to the approved document and frame")
                     }
+                    if name == "page_pdf" { try await waitForPDFPage(engine.wkWebView) }
                     let access = try await control.janisConsent(
                         tool: name, tab: tab, engine: engine, session: session, ref: ref,
                         level: level, arguments: arguments
@@ -191,10 +205,44 @@ enum AgentTools {
         return try await dispatch(name, arguments: arguments, session: session, control: control)
     }
 
+    // janis: Do not print a partially loaded document.
+    static func waitForPDFPage(_ view: WKWebView, timeout: Duration = .seconds(30)) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while view.isLoading {
+            guard clock.now < deadline else {
+                throw AgentToolError("Page is still loading", code: "busy")
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     private static func dispatch(
         _ name: String, arguments: [String: Any], session: AgentSession, control: AgentControl
     ) async throws -> [AgentContent] {
         switch name {
+        case "page_pdf": // janis: No print or save panel.
+            let (_, engine) = try control.agentTab(arguments["tabId"], session: session)
+            let view = engine.wkWebView
+            if let approved = JanisAgentPolicy.document {
+                let current = try await control.janisDocument(engine)
+                guard current.token == approved.token, !view.isLoading,
+                      control.janisTarget(arguments["tabId"], session: session)?.1.id == engine.id,
+                      !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                    throw JanisAgentPolicy.changed
+                }
+            } else {
+                try await waitForPDFPage(view)
+                guard let target = control.janisTarget(arguments["tabId"], session: session),
+                      target.1.id == engine.id, control.janisProfile(of: target.0) != .personal,
+                      !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                    throw JanisAgentPolicy.changed
+                }
+            }
+            try Task.checkCancellation()
+            let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
+            let path = try JanisPagePDF.save(view, in: folder)
+            return [.text(json(["path": path.path]))]
         case "tabs_list":
             let spaces = control.janisVisibleSpaces(session).map { space, tabs -> [String: Any] in
                 var entry: [String: Any] = [
@@ -419,7 +467,11 @@ enum AgentTools {
     static func page(_ engine: WKWebViewTab, _ method: String, _ arguments: [String: Any], in frame: WKFrameInfo? = nil) async throws -> Any? {
         // janis: Validate the approved document inside WebKit, immediately before use.
         try Task.checkCancellation()
-        var call = "return window.__liloAgent[method](args)"
+        var call = """
+            const ref = args.ref ?? args.refId
+            if (typeof ref === 'string' && /ref_\\d+$/.test(ref) && !window.__liloAgent.currentRef(ref)) return '__janis_conflict'
+            return window.__liloAgent[method](args)
+            """
         var parameters: [String: Any] = ["method": method, "args": arguments]
         let document = JanisAgentPolicy.document
         if let document {
@@ -507,7 +559,7 @@ enum AgentTools {
         guard !ref.hasPrefix("ref_"), let cut = ref.range(of: "_ref_") else { return nil }
         let prefix = String(ref[..<cut.lowerBound]) + "_"
         guard let frame = await subframes(of: engine).first(where: { $0.prefix == prefix })?.frame else {
-            throw AgentToolError("Element \(ref) not found: its frame is gone", code: "not_found", nextStep: "Read the current tab again.")
+            throw JanisAgentPolicy.changed
         }
         return frame
     }

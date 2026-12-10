@@ -32,6 +32,21 @@ final class AgentPageToolsTests: AgentToolTestCase {
         XCTAssertFalse(reply.text.contains("Hello main"), "headings are not interactive")
     }
 
+    func testJanisReferenceFromPreviousDocumentConflictsAfterReadingReplacement() async throws {
+        let tab = try await agentTab(showing: Self.page)
+        let first = await client.callTool("read_page", ["tabId": tab])
+        let oldRef = try ref("Save", in: first.text)
+        let replacement = await client.callTool("navigate", ["tabId": tab, "url": "reload"])
+        XCTAssertFalse(replacement.isError, replacement.text)
+        let second = await client.callTool("read_page", ["tabId": tab])
+        XCTAssertNotEqual(try ref("Save", in: second.text), oldRef)
+
+        let stale = await client.callTool("read_page", ["tabId": tab, "ref_id": oldRef])
+        XCTAssertTrue(stale.isError, stale.text)
+        XCTAssertEqual(stale.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertEqual(stale.meta["lilo/nextStep"] as? String, JanisToolCode.conflict.nextStep)
+    }
+
     func testNavigateWaitsForAnAppThatBootsInSteps() async throws {
         AgentTools.settleQuiet = productSettle
         let server = try await TinyHTTPServer { request in

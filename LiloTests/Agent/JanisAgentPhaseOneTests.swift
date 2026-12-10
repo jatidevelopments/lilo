@@ -25,7 +25,7 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         return client
     }
 
-    func testWholeBrowserFiltersPrivateSpacesAndRejectsForeignWrites() async throws {
+    func testWholeBrowserFiltersPrivateSpacesAndAllowsForeignStructureChanges() async throws {
         let codex = try await codex()
         let hidden = try XCTUnwrap(context.spaceManager).createSpace(name: "Private fixture", profileId: space.profileId, isPrivate: true)
         window.switchToSpace(hidden.id)
@@ -42,11 +42,10 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         XCTAssertFalse(foreign.isAgentControlled)
         let number = control.number(for: foreign.id)
         assertFailure(await codex.callTool("get_page_text", ["tabId": hiddenNumber]), .notFound)
-        assertFailure(await codex.callTool("navigate", ["tabId": number, "url": "about:blank"]), .needsUser)
-        assertFailure(await codex.callTool("tabs_close_mcp", ["tabId": number]), .unsupported)
         assertFailure(await codex.callTool("fetch", ["tabId": number, "method": "POST", "url": "/send"]), .needsUser, nextStep: "Perform this action yourself in Lilo.".localized)
         assertFailure(await codex.callTool("unclassified_tool", ["tabId": number]), .unsupported)
-        assertFailure(await codex.callTool("browser_batch", ["actions": [["name": "tabs_close_mcp", "input": ["tabId": number]]]]), .unsupported)
+        let closed = await codex.callTool("tabs_close_mcp", ["tabId": number])
+        XCTAssertFalse(closed.isError, closed.text)
     }
 
     func testPrivateReadDenialAndNavigationWhileApprovalIsPending() async throws {

@@ -53,6 +53,7 @@ struct ImportedExtension: Sendable, Equatable, Hashable, Codable {
 }
 
 struct ImportBundle: Sendable {
+    var skippedCookies = 0 // janis: Rows discarded by the source reader.
     /// Bookmarks bar, imported as pinned items of the target space.
     var bookmarksBar: [ImportedBookmark] = []
     /// Every other bookmark root, imported as one collapsed pinned folder.

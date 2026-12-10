@@ -2,7 +2,16 @@
 
 ### `tabs_list` [#tabs_list]
 
-Liste les espaces et onglets accessibles dans les profils en mode Navigateur entier. Les onglets en dehors de l’espace de l’agent sont en lecture seule.
+Liste les espaces et onglets accessibles dans les profils en mode Navigateur entier.
+
+### `page_pdf` [#page_pdf]
+
+Imprime la page cible au format PDF A4 dans Téléchargements/lilo et renvoie le chemin du fichier.
+
+| Paramètre | Type | Défaut | Description |
+| --- | --- | --- | --- |
+| `tabId` | entier | requis | Identifiant de l’onglet cible. |
+
 
 ### `tabs_context_mcp` [#tabs_context_mcp]
 

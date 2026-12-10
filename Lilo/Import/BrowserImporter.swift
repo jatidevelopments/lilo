@@ -53,6 +53,8 @@ final class BrowserImporter {
         var otherBookmarksTitle: (_ sourceName: String) -> String
         /// Puts imported favicons in the live cache so the sidebar shows them right away.
         var warmFavicons: ([FaviconStore.Entry]) -> Void
+        // janis: Resolve the personal profile by its stable default identity.
+        var personalProfileId: () -> UUID? = { nil }
     }
 
     private let sink: Sink
@@ -88,7 +90,12 @@ final class BrowserImporter {
 
             let lilo: (profileId: UUID, spaceId: UUID)
             do {
-                if isFirst, let profileId = sink.activeProfileId(), let spaceId = sink.activeSpaceId() {
+                // janis: BrowserOS always lands in a dedicated Space of the personal profile.
+                if source.id == "browseros" {
+                    guard let profileId = sink.personalProfileId() else { throw ImportError.malformed("personal profile unavailable") }
+                    let name = "BrowserOS · \(profile.name)"
+                    lilo = (profileId, try sink.findSpace(name, profileId) ?? sink.createSpace(name, "🌐", nil, profileId))
+                } else if isFirst, let profileId = sink.activeProfileId(), let spaceId = sink.activeSpaceId() {
                     lilo = (profileId, spaceId)
                 } else {
                     // Reusing what an earlier import created keeps a second import from duplicating it.
@@ -166,7 +173,7 @@ final class BrowserImporter {
                 let imported = bundle.cookies
                 let cookies = await Task.detached(priority: .userInitiated) { imported.compactMap(Self.httpCookie) }.value
                 await sink.setCookies(cookies, lilo.profileId)
-                item(.cookies, imported: cookies.count, skipped: bundle.cookies.count - cookies.count)
+                item(.cookies, imported: cookies.count, skipped: bundle.skippedCookies + bundle.cookies.count - cookies.count)
             }
 
             if kinds.contains(.extensions) {

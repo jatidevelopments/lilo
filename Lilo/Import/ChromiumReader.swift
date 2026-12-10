@@ -49,12 +49,16 @@ enum ChromiumReader {
                 let url = FileManager.default.fileExists(atPath: network.path) ? network : dir.appendingPathComponent("Cookies")
                 let decryptor = ChromiumCookieDecryptor(password: try password())
                 // A key that opens no encrypted cookie at all is the wrong key, not a few bad rows.
-                var encryptedCount = 0, undecryptedCount = 0
+                var encryptedCount = 0, undecryptedCount = 0, partitionedCount = 0
                 bundle.cookies = try ImportFiles.withCopy(url) { db in
                     let version = Int(try String.fetchOne(db, sql: "SELECT value FROM meta WHERE key = 'version'") ?? "0") ?? 0
                     // A partitioned (CHIPS) cookie would land as a first-party one, possibly over the site's own cookie of the same
                     // name. Profiles from before CHIPS have no partition column.
                     let partitioned = try db.columns(in: "cookies").contains { $0.name == "top_frame_site_key" }
+                    // janis: Count CHIPS rows without reading or importing their values.
+                    if partitioned {
+                        partitionedCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM cookies WHERE top_frame_site_key != ''") ?? 0
+                    }
                     return try Row.fetchAll(db, sql: """
                         SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies
                         """ + (partitioned ? " WHERE top_frame_site_key = ''" : "")).compactMap { row -> ImportedCookie? in
@@ -75,6 +79,7 @@ enum ChromiumReader {
                                               sameSite: [0: "none", 1: "lax", 2: "strict"][sameSite])
                     }
                 }
+                bundle.skippedCookies = partitionedCount + undecryptedCount
                 if encryptedCount > 0, undecryptedCount == encryptedCount { throw ImportError.decryption }
             }
         }

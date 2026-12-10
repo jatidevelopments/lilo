@@ -3,6 +3,9 @@ import AppKit
 enum BrowserImportScanner {
     /// (id, display name, user data dir under Application Support, Keychain service, bundle id).
     private static let chromium: [(String, String, String, String, String)] = [
+        // janis: Verified from BrowserOS.app/Contents/Info.plist, the local Default profile,
+        // and the Keychain service attribute (security find-generic-password without -w).
+        ("browseros", "BrowserOS", "BrowserOS", "BrowserOS Safe Storage", "com.browseros.BrowserOS"),
         ("chrome", "Chrome", "Google/Chrome", "Chrome Safe Storage", "com.google.Chrome"),
         ("arc", "Arc", "Arc/User Data", "Arc Safe Storage", "company.thebrowser.Browser"),
         ("brave", "Brave", "BraveSoftware/Brave-Browser", "Brave Safe Storage", "com.brave.Browser"),
@@ -19,6 +22,7 @@ enum BrowserImportScanner {
 
     /// Where a browser LaunchServices never registered (unzipped, copied by hand) is looked for by name.
     private static let appNames = [
+        "com.browseros.BrowserOS": "BrowserOS", // janis: Finder-installed BrowserOS fallback.
         "com.google.Chrome": "Google Chrome", "company.thebrowser.Browser": "Arc", "com.brave.Browser": "Brave Browser",
         "com.microsoft.edgemac": "Microsoft Edge", "com.vivaldi.Vivaldi": "Vivaldi", "company.thebrowser.dia": "Dia",
         "ai.perplexity.comet": "Comet", "com.operasoftware.Opera": "Opera", "org.chromium.Chromium": "Chromium",

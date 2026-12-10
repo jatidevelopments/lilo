@@ -10,7 +10,7 @@ enum JanisAgentPolicy {
     static let levels: [String: Level] = [
         "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,
         "browser_config": .metadata, "list_connected_browsers": .metadata,
-        "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
+        "page_pdf": .read, "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
         "read_console_messages": .read, "read_network_requests": .read, "network_response": .read,
         "navigate": .input, "form_input": .input, "javascript_tool": .input, "fetch": .input,
         "computer": .input, "resize_window": .input, "file_upload": .input, "upload_image": .input,
@@ -50,9 +50,7 @@ enum JanisAgentPolicy {
         if !own && name == "network_response", arguments["har"] as? Bool == true {
             throw AgentToolError("HAR export is unavailable outside your own area")
         }
-        if !own && level.rawValue > Level.read.rawValue {
-            throw AgentToolError("Whole Browser access is read-only outside your own area", code: level == .input ? "needs_user" : "unsupported")
-        }
+
     }
 
     static func requiresConsent(_ level: Level, profile: Profile) -> Bool {

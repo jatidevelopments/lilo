@@ -132,3 +132,11 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `AgentApprovalTests.testAConversationsRowTurnsAmberWhileItsAgentsQuestionWaits`: Die Fixture kennzeichnet den Gesprächs-Space ausdrücklich als Arbeit, wo die Folgenfrage zulässig ist (§2.2, R-A3).
 - `JanisAgentPhaseOneTests.testReplacingTheApprovedFrameConflicts`: Die Fixture wartet vor der ersten Freigabe auf das geladene Haupt- und Kinddokument (§2.2).
 - Claude, 10.12.: `testPrivateReadGrantsAreScopedToOriginAndConnection` wartet vor dem Lesen auf geladene Dokumente (ein später Commit ersetzt das freigegebene Dokument korrekt mit `conflict`); `testPerProgramScopeAndActionLog` erwartet für ein unbekanntes Werkzeug keine Logzeile mehr (upstream: ein nie gelaufenes Werkzeug schreibt nichts).
+
+## Phase 2 · Teilstand vor dem ersten Build
+
+- Der BrowserOS-Scanner verwendet die lokal bestätigte Bundle-ID `com.browseros.BrowserOS`, den Chromium-Profilstamm `~/Library/Application Support/BrowserOS` und den Schlüsselbund-Dienst `BrowserOS Safe Storage`. BrowserOS-Importe landen in einem eigenen Space im persönlichen Standardprofil. Übersprungene partitionierte und nicht entschlüsselbare Chromium-Cookies werden im Bericht mitgezählt.
+- `page_pdf` verwendet WebKits AppKit-Druckoperation ohne Dialog, mit A4-Papier und Ausgabe unter `Downloads/lilo`. Die Werkzeugdokumentation führt 36 Werkzeuge.
+- Die pauschale Schreibsperre außerhalb des eigenen Bereichs entfällt. Privates Lesen und unterstützte Eingaben bleiben an Dokument und Freigabe gebunden. Die Folgen- und Cookie-Sperren gelten weiter.
+- Element-Refs tragen eine Dokumentgeneration. Nach einer Neuladung kann ein alter Ref kein Element des neuen Dokuments adressieren. Beim Lesen eines verworfenen Tabs wartet Lilo auf das wiederhergestellte Dokument.
+- Offen bleiben Schreibkoordination, Ordnen mit Batch-Undo, Sicherungspunkte, YAML-Regeln, der Download-MCP-Pfad sowie weitere Falltests und die Live-Abnahmen. Für BrowserOS fehlt der Archivpfad für alte Tabs.

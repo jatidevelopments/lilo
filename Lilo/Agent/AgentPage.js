@@ -6,12 +6,14 @@
   const prefix = window === window.top ? '' : 'f' + Math.random().toString(36).slice(2, 8) + '_'
   const refOf = new WeakMap()
   const elementOf = new Map()
+  // janis: Preserve the numeric ref format while preventing reuse across documents.
+  const generation = Array.from(crypto.getRandomValues(new Uint32Array(3)), n => String(n).padStart(10, '0')).join('')
   let nextRef = 1
 
   const ref = el => {
     let id = refOf.get(el)
     if (!id) {
-      id = prefix + 'ref_' + nextRef++
+      id = prefix + 'ref_' + generation + nextRef++
       refOf.set(el, id)
       elementOf.set(id, new WeakRef(el))
     }
@@ -701,7 +703,7 @@
   const captureRestore = ({ x, y }) => instantScroll(x, y)
 
   window.__liloAgent = {
-    prefix: () => prefix, readPage, find, hitAt, focusedField, waitFor, text, setValue, rect, scrollState, scrollBy, dropFile, act, locate, resolveTarget, focusedSecret,
+    prefix: () => prefix, currentRef: id => id.startsWith(prefix + "ref_" + generation), readPage, find, hitAt, focusedField, waitFor, text, setValue, rect, scrollState, scrollBy, dropFile, act, locate, resolveTarget, focusedSecret,
     request, consequential, captureScroll, captureBox, captureRestore, snapshot, delta
   }
 })()
