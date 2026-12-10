@@ -1992,6 +1992,8 @@
 	"native": {
 		"Sign in using the target tab in Lilo, then retry.": "Accedi nella scheda di destinazione in Lilo e riprova.",
     "Restore": "Ripristina punto di salvataggio",
+    "Tab has unsaved input.": "La scheda contiene dati non salvati.",
+    "Save the input in Lilo, then retry.": "Salva i dati in Lilo e riprova.",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml riga %lld: regola non valida o file illeggibile",
     "Fix rules.yaml.": "Correggi rules.yaml.",
     "Supply a URL with a host.": "Fornisci un URL con un host.",

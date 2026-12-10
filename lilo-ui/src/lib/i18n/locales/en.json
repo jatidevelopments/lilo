@@ -1992,6 +1992,8 @@
 	"native": {
 		"Sign in using the target tab in Lilo, then retry.": "Sign in using the target tab in Lilo, then retry.",
     "Restore": "Restore Checkpoint",
+    "Tab has unsaved input.": "Tab has unsaved input.",
+    "Save the input in Lilo, then retry.": "Save the input in Lilo, then retry.",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml line %lld: invalid rule or unreadable file",
     "Fix rules.yaml.": "Fix rules.yaml.",
     "Supply a URL with a host.": "Supply a URL with a host.",

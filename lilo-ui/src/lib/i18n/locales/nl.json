@@ -1992,6 +1992,8 @@
 	"native": {
 		"Sign in using the target tab in Lilo, then retry.": "Meld je aan in het doeltabblad in Lilo en probeer het opnieuw.",
     "Restore": "Herstelpunt terugzetten",
+    "Tab has unsaved input.": "Dit tabblad bevat niet-opgeslagen invoer.",
+    "Save the input in Lilo, then retry.": "Sla de invoer in Lilo op en probeer het opnieuw.",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml regel %lld: ongeldige regel of onleesbaar bestand",
     "Fix rules.yaml.": "Corrigeer rules.yaml.",
     "Supply a URL with a host.": "Geef een URL met een host op.",

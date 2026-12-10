@@ -1992,6 +1992,8 @@
 	"native": {
 		"Sign in using the target tab in Lilo, then retry.": "請在 Lilo 的目標分頁登入後重試。",
     "Restore": "還原儲存點",
+    "Tab has unsaved input.": "分頁中有尚未儲存的輸入。",
+    "Save the input in Lilo, then retry.": "請在 Lilo 中儲存輸入內容，然後再試一次。",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml 第 %lld 行：規則無效或檔案無法讀取",
     "Fix rules.yaml.": "修正 rules.yaml。",
     "Supply a URL with a host.": "提供包含主機名稱的網址。",

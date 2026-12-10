@@ -1992,6 +1992,8 @@
 	"native": {
 		"Sign in using the target tab in Lilo, then retry.": "Lilo의 대상 탭에서 로그인한 뒤 다시 시도하세요.",
     "Restore": "저장 지점 복원",
+    "Tab has unsaved input.": "탭에 저장하지 않은 입력 내용이 있습니다.",
+    "Save the input in Lilo, then retry.": "Lilo에서 입력 내용을 저장한 후 다시 시도하세요.",
     "rules.yaml line %lld: invalid rule or unreadable file": "rules.yaml %lld행: 잘못된 규칙 또는 읽을 수 없는 파일",
     "Fix rules.yaml.": "rules.yaml을 수정하세요.",
     "Supply a URL with a host.": "호스트가 포함된 URL을 입력하세요.",
