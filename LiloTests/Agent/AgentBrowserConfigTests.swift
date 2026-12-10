@@ -43,6 +43,7 @@ final class AgentBrowserConfigTests: AgentToolTestCase {
         // The table the allowlist is checked against: a key added to one but not the other fails.
         let expected: [String: Any] = [
             "lilo": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
+            "app": Bundle.main.bundleIdentifier ?? "",
             "features.contentBlocker": false,
             "features.defaultZoom": 1.25,
             "agent.profile": "Agents",

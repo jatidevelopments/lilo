@@ -12,7 +12,7 @@ enum AgentBrowserConfig {
     /// Every key `snapshot` produces, "group.name" for a nested one: the test resolves each in the
     /// reply and checks nothing else is there, so a key added to one but not the other fails.
     static let allowlist = [
-        "lilo",
+        "lilo", "app", // janis: app = bundle identifier (R-F1)
         "features.contentBlocker", "features.defaultZoom",
         "agent.profile", "agent.askBeforeActions", "agent.actionLog"
     ]

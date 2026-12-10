@@ -28,3 +28,11 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 ## Bauen
 
 `export LILO_DEBUG_TEAM_ID=XGPFUV3LSJ LILO_DEBUG_CODE_SIGN_IDENTITY="Apple Development: Janis Tirtey"`, `LILO_TEAM_ID` leer lassen, dann `make install` (Release, Development-Signatur, ohne Notarisierung).
+
+## Fixes aus dem ersten vollen Prüflauf (10.12.)
+
+| Was | Wo | Warum |
+|---|---|---|
+| `app` in der Allowlist von `browser_config` | `AgentBrowserConfig.swift`, Test | sonst lässt der Allowlist-Filter das neue Feld fallen |
+| Deckel-Einfrieren verschont Apple-Apps im Prozessbaum eines Ziels | `SystemLidActions.swift` | BrowserOS startet Apples `PasswordManagerBrowserExtensionHelper` als Kind; Lilo hätte ihn mit eingefroren (Upstream-Fehler, Kandidat für R-F4) |
+| Bridge-Typecheck nutzt nur eigene `@types` | `Lilo/Extensions/bridge-src/tsconfig.json` | ein `~/node_modules` mit `@types/mocha` brach `make bootstrap` (Kandidat für R-F4) |

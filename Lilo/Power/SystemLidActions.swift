@@ -24,7 +24,8 @@ enum AppFreezer {
                     && !kept.contains(id)
             }
             // Another Lilo can also sit in a target's tree, run from a terminal or by an agent's xcodebuild.
-            .flatMap { descendants(of: $0.processIdentifier) { $0 == lilo || isLilo($0) } }
+            // janis: an Apple app a target started (Chrome's iCloud Passwords helper) stays running like every Apple app.
+            .flatMap { descendants(of: $0.processIdentifier) { $0 == lilo || isLilo($0) || isAppleApp($0) } }
             .compactMap { pid in SystemPowerBackend.info(pid).map { PowerHelperState.Frozen(pid: pid, start: $0.pbi_start_tvsec * 1_000_000 + $0.pbi_start_tvusec) } }
     }
 
@@ -40,6 +41,10 @@ enum AppFreezer {
             index += 1
         }
         return tree
+    }
+
+    static func isAppleApp(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.hasPrefix("com.apple.") == true
     }
 
     /// Whether `pid` runs a Lilo executable: every build (release, debug, test host, another checkout's) is named Lilo.
