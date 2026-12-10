@@ -204,7 +204,12 @@ enum AgentTools {
             do {
                 return try await noteTool(name, arguments: arguments, level: level, session: session, control: control)
             } catch let failure as JanisNotes.Failure {
-                let nextStep = failure == .conflict ? "Choose the version to save." : "Choose an available note."
+                let nextStep = switch failure {
+                case .conflict: "Choose the version to save."
+                case .tooLarge: "Choose a note smaller than 2 MB."
+                case .notLocal: "Download the note from iCloud first."
+                default: "Choose an available note."
+                }
                 throw AgentToolError(failure.rawValue, code: failure.rawValue, nextStep: nextStep.localized)
             }
         }
@@ -314,13 +319,13 @@ enum AgentTools {
         let operation = (arguments["operationId"] as? String).flatMap(UUID.init(uuidString:))
         let text = arguments["text"] as? String ?? ""
         if write && (mode == nil || operation == nil || text.isEmpty) { throw JanisNotes.Failure.unsupported }
-        let target = name == "notes_search" ? nil : try notes.file(path)
-        let base: JanisNotes.Snapshot?
-        if target != nil {
-            do { base = try notes.read(path) } catch JanisNotes.Failure.notFound where write && mode == .create { base = nil }
-        } else {
-            base = nil
-        }
+        let base: JanisNotes.Snapshot? = try await Task.detached {
+            guard name != "notes_search" else { return nil }
+            do { return try notes.read(path) } catch JanisNotes.Failure.notFound where write && mode == .create {
+                _ = try notes.file(path)
+                return nil
+            }
+        }.value
         if write || privateSpace || JanisAgentPolicy.requiresConsent(level, profile: profile) {
             let action = write ? (mode == .create ? "Create Note" : "Append to Note") : "Read Notes"
             let answer = await control.askAboutAction(
@@ -343,15 +348,14 @@ enum AgentTools {
                   !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                 throw JanisAgentPolicy.changed
             }
-            if let target, try notes.file(path) != target { throw JanisNotes.Failure.conflict }
         }
         if let mode, let operation, write {
             AgentCallSent.current?.write = true
-            try notes.apply(mode, path: path, text: text, operationId: operation, base: base)
+            try await Task.detached { try notes.apply(mode, path: path, text: text, operationId: operation, base: base) }.value
             return [.text(json(["path": path, "operationId": operation.uuidString]))]
         }
         if name == "note_read" {
-            let current = try notes.read(path)
+            let current = try await Task.detached { try notes.read(path) }.value
             guard current == base else { throw JanisNotes.Failure.conflict }
             return [.text(json(["path": path, "text": current.text]))]
         }

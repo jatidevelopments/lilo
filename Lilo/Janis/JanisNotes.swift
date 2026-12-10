@@ -7,6 +7,7 @@ struct JanisNotes: Sendable {
         case notFound = "not_found"
         case conflict, unsupported
         case tooLarge = "too_large"
+        case notLocal = "not_local"
     }
 
     struct Snapshot: Codable, Equatable, Sendable {
@@ -62,16 +63,22 @@ struct JanisNotes: Sendable {
     }
 
     private func openNote(_ directory: Int32, _ name: String) throws -> FileHandle {
+        var info = stat()
+        guard unsafe fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            throw errno == ENOENT ? Failure.notFound : Failure.unsupported
+        }
+        guard (info.st_flags & UInt32(SF_DATALESS)) == 0 else { throw Failure.notLocal }
         let fd = unsafe openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw errno == ENOENT ? Failure.notFound : Failure.unsupported }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
     private func snapshot(_ handle: FileHandle) throws -> Snapshot {
-        try handle.seek(toOffset: 0)
         var before = stat()
         guard unsafe fstat(handle.fileDescriptor, &before) == 0,
               (before.st_mode & S_IFMT) == S_IFREG else { throw Failure.unsupported }
+        guard (before.st_flags & UInt32(SF_DATALESS)) == 0 else { throw Failure.notLocal }
+        try handle.seek(toOffset: 0)
         guard before.st_size <= Self.maximumBytes else { throw Failure.tooLarge }
         let bytes = try handle.read(upToCount: Self.maximumBytes + 1) ?? Data()
         var after = stat()
@@ -145,7 +152,7 @@ struct JanisNotes: Sendable {
         _ = try components(path)
         let stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         let recovered = stem + " (Recovered " + UUID().uuidString + ").md"
-        try withParent(recovered) { directory, name in
+        _ = try withParent(recovered) { directory, name in
             try replace(Data(text.utf8), directory: directory, name: name, base: nil)
         }
         return recovered

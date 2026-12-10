@@ -41,32 +41,39 @@ final class JanisNoteDocumentTests: XCTestCase {
     }
 
     @MainActor
-    func testRestoredDocumentKeepsDraftSeparateAfterRename() throws {
-        try withVault { vault in
-            let path = "Journal.md"
-            let file = vault.root.appendingPathComponent(path)
-            try Data("base".utf8).write(to: file)
-            let spaceId = UUID()
-            let tab = Tab(url: JanisNotes.reference(path), title: "Journal", spaceId: spaceId, kind: .document)
-            let suite = "JanisNotesFixture.\(UUID().uuidString)"
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let view = JanisNoteView(store: vault, path: path, tabId: tab.id, drafts: defaults) { _ in }
-            let editor = try XCTUnwrap(noteEditor(view))
-            editor.string = "unsaved draft"
-            view.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
-            try FileManager.default.moveItem(at: file, to: vault.root.appendingPathComponent("Renamed.md"))
-
-            let stored = try JSONDecoder().decode(StoredTab.self, from: JSONEncoder().encode(StoredTab(tab)))
-            let restored = Tab(stored, spaceId: spaceId, groupId: nil)
-            XCTAssertEqual(restored.kind, .document)
-            XCTAssertFalse(JanisAgentPolicy.hasPageEngine(restored))
-            let restoredPath = try XCTUnwrap(JanisNotes.path(restored.url))
-            let reopened = JanisNoteView(store: vault, path: restoredPath, tabId: restored.id, drafts: defaults) { _ in }
-            XCTAssertEqual(noteEditor(reopened)?.string, "unsaved draft")
-            XCTAssertEqual(try vault.read("Renamed.md").text, "base")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    func testRestoredDocumentKeepsDraftSeparateAfterRename() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = JanisNotes(root: root)
+        let path = "Journal.md"
+        let file = vault.root.appendingPathComponent(path)
+        try Data("base".utf8).write(to: file)
+        let spaceId = UUID()
+        let tab = Tab(url: JanisNotes.reference(path), title: "Journal", spaceId: spaceId, kind: .document)
+        let suite = "JanisNotesFixture.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let view = JanisNoteView(store: vault, path: path, tabId: tab.id, drafts: defaults) { _ in }
+        for _ in 0..<100 where noteEditor(view) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let editor = try XCTUnwrap(noteEditor(view))
+        editor.string = "unsaved draft"
+        view.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        for _ in 0..<100 where defaults.data(forKey: "janisNoteDraft.\(tab.id.uuidString)") == nil {
+            try await Task.sleep(for: .milliseconds(10))
         }
+        try FileManager.default.moveItem(at: file, to: vault.root.appendingPathComponent("Renamed.md"))
+
+        let stored = try JSONDecoder().decode(StoredTab.self, from: JSONEncoder().encode(StoredTab(tab)))
+        let restored = Tab(stored, spaceId: spaceId, groupId: nil)
+        XCTAssertEqual(restored.kind, .document)
+        XCTAssertFalse(JanisAgentPolicy.hasPageEngine(restored))
+        let restoredPath = try XCTUnwrap(JanisNotes.path(restored.url))
+        let reopened = JanisNoteView(store: vault, path: restoredPath, tabId: restored.id, drafts: defaults) { _ in }
+        for _ in 0..<100 where noteEditor(reopened) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(noteEditor(reopened)?.string, "unsaved draft")
+        XCTAssertEqual(try vault.read("Renamed.md").text, "base")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
     @MainActor
@@ -118,6 +125,13 @@ final class JanisNoteDocumentTests: XCTestCase {
             }
             XCTAssertThrowsError(try vault.read("Folder/Note.md"))
             XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("Note.md"), encoding: .utf8), "base")
+        }
+    }
+
+    func testOversizedMarkdownIsRejected() throws {
+        try withVault { vault in
+            try Data(repeating: 65, count: 2 * 1024 * 1024 + 1).write(to: vault.root.appendingPathComponent("Large.md"))
+            XCTAssertThrowsError(try vault.read("Large.md")) { XCTAssertEqual($0 as? JanisNotes.Failure, .tooLarge) }
         }
     }
 
