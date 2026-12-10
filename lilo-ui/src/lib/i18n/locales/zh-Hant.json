@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 天",
 		"archiveNever": "永不",
 		"archiveHelper": "未釘選分頁閒置達此時間後會封存。釘選分頁與資料夾中的分頁會保留。",
+		"autoDedupe": "自動關閉重複分頁",
 		"profileNamePlaceholder": "個人檔案名稱",
 		"create": "建立空間",
 		"deleteConfirmTitle": "要刪除 {name} 嗎？",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "封存",
 		"emptySubtitleArchive": "閒置或已清除的未釘選分頁會移至此處。",
 		"sectionArchivedTabs": "已封存分頁",
+		"sectionNotes": "筆記",
+		"sectionReports": "報告",
 		"archivedAgo": "封存於 {when}",
 		"showAllHistory": "在瀏覽記錄中顯示所有結果",
 		"clearArchive": "清除封存",
@@ -1990,9 +1993,7 @@
 		"selectRow": "選取 {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "自動關閉重複分頁",
 		"Close Duplicate Tabs": "關閉重複分頁",
-		"Notes": "筆記",
 		"Create Note": "新增筆記",
 		"Append to Note": "附加到筆記",
 		"Read Notes": "讀取筆記",

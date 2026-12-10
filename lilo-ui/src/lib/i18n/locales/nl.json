@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 dagen",
 		"archiveNever": "Nooit",
 		"archiveHelper": "Niet-vastgemaakte tabbladen die zo lang niet worden gebruikt, worden gearchiveerd. Vastgemaakte tabbladen en tabbladen in mappen blijven staan.",
+		"autoDedupe": "Dubbele tabbladen automatisch sluiten",
 		"profileNamePlaceholder": "Profielnaam",
 		"create": "Maak ruimte aan",
 		"deleteConfirmTitle": "{name} verwijderen?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archief",
 		"emptySubtitleArchive": "Niet-vastgemaakte tabbladen die inactief zijn of worden gewist, komen hier terecht.",
 		"sectionArchivedTabs": "Gearchiveerde tabbladen",
+		"sectionNotes": "Notities",
+		"sectionReports": "Rapporten",
 		"archivedAgo": "Gearchiveerd {when}",
 		"showAllHistory": "Alle resultaten in geschiedenis tonen",
 		"clearArchive": "Wis archief",
@@ -1990,9 +1993,7 @@
 		"selectRow": "{title} selecteren"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Dubbele tabbladen automatisch sluiten",
 		"Close Duplicate Tabs": "Dubbele tabbladen sluiten",
-		"Notes": "Notities",
 		"Create Note": "Notitie maken",
 		"Append to Note": "Toevoegen aan notitie",
 		"Read Notes": "Notities lezen",

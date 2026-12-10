@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 dniach",
 		"archiveNever": "Nigdy",
 		"archiveHelper": "Nieprzypięte karty pozostawione na ten czas trafiają do archiwum. Przypięte karty i karty w folderach pozostają.",
+		"autoDedupe": "Automatycznie zamykaj zduplikowane karty",
 		"profileNamePlaceholder": "Nazwa profilu",
 		"create": "Utwórz przestrzeń",
 		"deleteConfirmTitle": "Usunąć {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archiwum",
 		"emptySubtitleArchive": "Trafiają tu nieprzypięte karty pozostawione bezczynnie lub wyczyszczone.",
 		"sectionArchivedTabs": "Zarchiwizowane karty",
+		"sectionNotes": "Notatki",
+		"sectionReports": "Raporty",
 		"archivedAgo": "Zarchiwizowano {when}",
 		"showAllHistory": "Pokaż wszystkie wyniki w historii",
 		"clearArchive": "Wyczyść archiwum",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Zaznacz {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Automatycznie zamykaj zduplikowane karty",
 		"Close Duplicate Tabs": "Zamknij zduplikowane karty",
-		"Notes": "Notatki",
 		"Create Note": "Utwórz notatkę",
 		"Append to Note": "Dopisz do notatki",
 		"Read Notes": "Czytaj notatki",

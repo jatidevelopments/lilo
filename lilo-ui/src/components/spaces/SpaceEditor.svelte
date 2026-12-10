@@ -4,6 +4,7 @@
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";
   import "../../lib/i18n/settingsCatalog";
+  import "../../lib/i18n/spaceEditorCatalog";
   import { tooltip } from "../../lib/tooltip";
   import UiConfirmModal from "../ui/UiConfirmModal.svelte";
   import { getAgentsProfileId, getAgentsSpaceIds, isAgentsSpace } from "../../stores/agents.svelte";
@@ -487,7 +488,7 @@
           <label class="field-label">
             <input type="checkbox" checked={s.autoDedupe ?? false}
               onchange={(event) => updateEditorState({ autoDedupe: event.currentTarget.checked })} />
-            {t("native.Close Duplicate Tabs Automatically")}
+            {t("spaceEditor.autoDedupe")}
           </label>
         {/if}
       {/if}

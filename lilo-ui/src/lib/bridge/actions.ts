@@ -322,10 +322,12 @@ export const processManagerActions = {
 
 export const searchActions = {
 	loadRecentHistory: (): void => emit("getRecentHistory", {}),
-	searchReports: (query: string): void => emit("searchReports", { query }),
-	searchNotes: (query: string): void => emit("searchNotes", { query }),
-	openNote: (id: string): void => emit("openNoteResult", { id }),
-	openReport: (id: string): void => emit("openReportResult", { id }),
+	searchDocuments: (query: string): void => {
+		emit("searchReports", { query });
+		emit("searchNotes", { query });
+	},
+	openDocument: (kind: "note" | "report", id: string): void =>
+		emit(kind === "note" ? "openNoteResult" : "openReportResult", { id }),
 	searchHistory: (query: string): void => emit("searchHistory", { query }),
 	deleteHistory: (url: string, query: string): void =>
 		emit("deleteHistoryEntry", { url, query }),

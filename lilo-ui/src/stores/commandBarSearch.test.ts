@@ -218,6 +218,27 @@ test("all-scope empty state: history, tabs, bookmarks, then two quick actions", 
 	assert.ok((actions?.items.length ?? 0) <= 2, "at most two quick actions");
 });
 
+test("all-scope search: notes and reports keep separate sections and ignore stale replies", () => {
+	resetTabs();
+	const documentResults = {
+		noteResults: { query: "garden", results: [{ id: "1", title: "Garden notes", snippet: "Water the seedlings" }] },
+		reportResults: { query: "garden", results: [{ id: "1", title: "Garden report", snippet: "Seedlings are ready" }] },
+	};
+	const params = { parsed: parseInput("garden"), historyResults: [], searchSuggestions: [], searchEngine: "google", documentResults };
+	const output = computeResults(params, 0);
+	assert.deepEqual(output.sections.filter(({ id }) => id === "notes" || id === "reports").map(({ title }) => title), [
+		"Notes", "Reports",
+	]);
+	const documents = output.results.filter(({ kind }) => kind === "note" || kind === "report");
+	assert.deepEqual(documents.map(({ id, subtitle, payload }) => [id, subtitle, payload.id]), [
+		["note:1", "Water the seedlings", "1"],
+		["report:1", "Seedlings are ready", "1"],
+	]);
+
+	const next = computeResults({ ...params, parsed: parseInput("orchard") }, 0);
+	assert.equal(next.results.some(({ kind }) => kind === "note" || kind === "report"), false);
+});
+
 test("all-scope search: local sections precede the web block when something matches", () => {
 	resetTabs();
 	const output = computeResults(

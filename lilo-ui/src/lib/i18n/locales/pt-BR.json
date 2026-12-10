@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 dias",
 		"archiveNever": "Nunca",
 		"archiveHelper": "Abas não fixadas e sem uso por este tempo são arquivadas. Abas fixadas e abas em pastas são mantidas.",
+		"autoDedupe": "Fechar abas duplicadas automaticamente",
 		"profileNamePlaceholder": "Nome do perfil",
 		"create": "Criar Espaço",
 		"deleteConfirmTitle": "Apagar {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Arquivo",
 		"emptySubtitleArchive": "Abas não fixadas que ficaram inativas ou foram limpas vêm para cá.",
 		"sectionArchivedTabs": "Abas arquivadas",
+		"sectionNotes": "Notas",
+		"sectionReports": "Relatórios",
 		"archivedAgo": "Arquivada {when}",
 		"showAllHistory": "Ver todos os resultados no histórico",
 		"clearArchive": "Limpar arquivo",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Selecionar {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Fechar abas duplicadas automaticamente",
 		"Close Duplicate Tabs": "Fechar abas duplicadas",
-		"Notes": "Notas",
 		"Create Note": "Criar nota",
 		"Append to Note": "Acrescentar à nota",
 		"Read Notes": "Ler notas",

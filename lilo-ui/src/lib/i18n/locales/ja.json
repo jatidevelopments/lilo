@@ -1100,6 +1100,7 @@
 		"archive30Days": "30日",
 		"archiveNever": "しない",
 		"archiveHelper": "固定されていないタブをこの時間使わないとアーカイブします。固定タブやフォルダ内のタブは残ります。",
+		"autoDedupe": "重複したタブを自動的に閉じる",
 		"profileNamePlaceholder": "プロファイル名",
 		"create": "スペースを作成",
 		"deleteConfirmTitle": "{name}を削除しますか？",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "アーカイブ",
 		"emptySubtitleArchive": "固定されていないタブを使わずに置いたり消去したりすると、ここに移動します。",
 		"sectionArchivedTabs": "アーカイブしたタブ",
+		"sectionNotes": "ノート",
+		"sectionReports": "レポート",
 		"archivedAgo": "アーカイブした時刻：{when}",
 		"showAllHistory": "すべての結果を履歴で表示",
 		"clearArchive": "アーカイブを消去",
@@ -1990,9 +1993,7 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "重複したタブを自動的に閉じる",
 		"Close Duplicate Tabs": "重複したタブを閉じる",
-		"Notes": "ノート",
 		"Create Note": "ノートを作成",
 		"Append to Note": "ノートに追記",
 		"Read Notes": "ノートを読む",

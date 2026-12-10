@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 days",
 		"archiveNever": "Never",
 		"archiveHelper": "Unpinned tabs left alone this long are archived. Pinned tabs and tabs in folders stay.",
+		"autoDedupe": "Close Duplicate Tabs Automatically",
 		"profileNamePlaceholder": "Profile name",
 		"create": "Create Space",
 		"deleteConfirmTitle": "Delete {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archive",
 		"emptySubtitleArchive": "Unpinned tabs left idle, or cleared, land here.",
 		"sectionArchivedTabs": "Archived Tabs",
+		"sectionNotes": "Notes",
+		"sectionReports": "Reports",
 		"archivedAgo": "Archived {when}",
 		"showAllHistory": "Show All Results in History",
 		"clearArchive": "Clear Archive",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Select {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Close Duplicate Tabs Automatically",
 		"Close Duplicate Tabs": "Close Duplicate Tabs",
-		"Notes": "Notes",
 		"Create Note": "Create Note",
 		"Append to Note": "Append to Note",
 		"Read Notes": "Read Notes",

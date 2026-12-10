@@ -7,6 +7,7 @@ import { catalogs, loadCatalog, SUPPORTED_LOCALES } from "./translate";
 for (const { code } of SUPPORTED_LOCALES) await loadCatalog(code);
 
 const appRoot = new URL("../../../../Lilo/", import.meta.url).pathname;
+const uiRoot = new URL("../../", import.meta.url).pathname;
 const literal = String.raw`"((?:[^"\\\n]|\\.)*)"`;
 
 // Every way a Swift literal reaches `String.localized`: directly, through a ternary, or as an
@@ -58,4 +59,18 @@ test("translated menu titles keep the ellipsis of their English ones", () => {
 			.map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`);
 		assert.deepEqual(mismatched, [], code);
 	}
+});
+
+test("UI translations use keys that ship in the chrome bundle", () => {
+	const violations: string[] = [];
+	for (const entry of readdirSync(uiRoot, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile() || !/\.(svelte|ts)$/.test(entry.name) || entry.name.endsWith(".test.ts")) continue;
+		const file = join(entry.parentPath, entry.name);
+		const source = readFileSync(file, "utf8");
+		for (const match of source.matchAll(/\bt\s*\(\s*["'`]native\.[^"'\n`]*/g)) {
+			const line = source.slice(0, match.index).split("\n").length;
+			violations.push(`${file.slice(uiRoot.length)}:${line}: ${match[0]}`);
+		}
+	}
+	assert.deepEqual(violations, [], "the chrome bundle strips native keys; use UI keys instead");
 });

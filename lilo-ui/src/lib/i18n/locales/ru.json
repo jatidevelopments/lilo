@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 дней",
 		"archiveNever": "Никогда",
 		"archiveHelper": "Незакреплённые вкладки архивируются после этого времени бездействия. Закреплённые вкладки и вкладки в папках остаются.",
+		"autoDedupe": "Автоматически закрывать дубликаты вкладок",
 		"profileNamePlaceholder": "Название профиля",
 		"create": "Создать пространство",
 		"deleteConfirmTitle": "Удалить {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Архив",
 		"emptySubtitleArchive": "Сюда попадают неактивные незакреплённые вкладки и вкладки после очистки.",
 		"sectionArchivedTabs": "Архив вкладок",
+		"sectionNotes": "Заметки",
+		"sectionReports": "Отчёты",
 		"archivedAgo": "В архиве с {when}",
 		"showAllHistory": "Все результаты в истории",
 		"clearArchive": "Очистить архив",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Выбрать {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Автоматически закрывать дубликаты вкладок",
 		"Close Duplicate Tabs": "Закрыть дубликаты вкладок",
-		"Notes": "Заметки",
 		"Create Note": "Создать заметку",
 		"Append to Note": "Дополнить заметку",
 		"Read Notes": "Читать заметки",

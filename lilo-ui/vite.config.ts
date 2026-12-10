@@ -37,6 +37,10 @@ function cspPlugin(): Plugin {
 	};
 }
 
+function isSpaceCleanupKey(key: string): boolean {
+	return key.startsWith("archive") || key === "autoDedupe";
+}
+
 // Dialog copy loads with the sheet, agents' and settings' copy with their first surface; native strings
 // compile into Swift, and release headlines travel with the optional local notes. None belongs in the
 // chrome's first frame.
@@ -46,10 +50,13 @@ function stripNativeStringsPlugin(): Plugin {
 		enforce: "pre",
 		load(id) {
 			if (!id.endsWith("/i18n/locales/en.json?raw")) return null;
-			const { whatsNew, agents, settings, onboarding } = JSON.parse(readFileSync(id.slice(0, -4), "utf8"));
+			const { whatsNew, agents, settings, onboarding, spaceEditor } = JSON.parse(readFileSync(id.slice(0, -4), "utf8"));
 			delete whatsNew.releases;
 			const { title: _title, count: _count, ...importCopy } = onboarding.import;
-			return `export default ${JSON.stringify(JSON.stringify({ whatsNew, agents, settings, onboarding: { import: importCopy } }))}`;
+			const spaceCleanupCopy = Object.fromEntries(Object.entries(spaceEditor).filter(([key]) => isSpaceCleanupKey(key)));
+			return `export default ${JSON.stringify(JSON.stringify({
+				whatsNew, agents, settings, onboarding: { import: importCopy }, spaceEditor: spaceCleanupCopy,
+			}))}`;
 		},
 		transform(code, id) {
 			if (!/\/i18n\/locales\/[^/]+\.json$/.test(id)) return null;
@@ -61,6 +68,9 @@ function stripNativeStringsPlugin(): Plugin {
 				delete catalog.settings;
 				const { title, count } = catalog.onboarding.import;
 				catalog.onboarding.import = { title, count };
+				for (const key of Object.keys(catalog.spaceEditor)) {
+					if (isSpaceCleanupKey(key)) delete catalog.spaceEditor[key];
+				}
 			}
 			else if (catalog.whatsNew) delete catalog.whatsNew.releases;
 			return { code: JSON.stringify(catalog), map: null };

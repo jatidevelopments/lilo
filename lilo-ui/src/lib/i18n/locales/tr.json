@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 gün",
 		"archiveNever": "Asla",
 		"archiveHelper": "Bu süre boyunca kullanılmayan sabitlenmemiş sekmeler arşivlenir. Sabitlenmiş sekmeler ve klasörlerdeki sekmeler kalır.",
+		"autoDedupe": "Yinelenen sekmeleri otomatik kapat",
 		"profileNamePlaceholder": "Profil adı",
 		"create": "Alan Oluştur",
 		"deleteConfirmTitle": "{name} silinsin mi?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Arşiv",
 		"emptySubtitleArchive": "Kullanılmayan veya temizlenen sabitlenmemiş sekmeler buraya gelir.",
 		"sectionArchivedTabs": "Arşivlenen Sekmeler",
+		"sectionNotes": "Notlar",
+		"sectionReports": "Raporlar",
 		"archivedAgo": "Arşivlenme: {when}",
 		"showAllHistory": "Tüm sonuçları geçmişte göster",
 		"clearArchive": "Arşivi Temizle",
@@ -1990,9 +1993,7 @@
 		"selectRow": "{title} öğesini seç"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Yinelenen sekmeleri otomatik kapat",
 		"Close Duplicate Tabs": "Yinelenen sekmeleri kapat",
-		"Notes": "Notlar",
 		"Create Note": "Not oluştur",
 		"Append to Note": "Nota ekle",
 		"Read Notes": "Notları oku",

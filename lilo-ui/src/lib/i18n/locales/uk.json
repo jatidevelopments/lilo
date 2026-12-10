@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 днів",
 		"archiveNever": "Ніколи",
 		"archiveHelper": "Незакріплені вкладки, якими не користувалися цей час, архівуються. Закріплені вкладки та вкладки в папках залишаються.",
+		"autoDedupe": "Автоматично закривати дублікати вкладок",
 		"profileNamePlaceholder": "Назва профілю",
 		"create": "Створити простір",
 		"deleteConfirmTitle": "Видалити {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Архів",
 		"emptySubtitleArchive": "Тут з’являються незакріплені вкладки після бездіяльності або очищення.",
 		"sectionArchivedTabs": "Архівовані вкладки",
+		"sectionNotes": "Нотатки",
+		"sectionReports": "Звіти",
 		"archivedAgo": "Архівовано {when}",
 		"showAllHistory": "Усі результати в історії",
 		"clearArchive": "Очистити архів",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Вибрати {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Автоматично закривати дублікати вкладок",
 		"Close Duplicate Tabs": "Закрити дублікати вкладок",
-		"Notes": "Нотатки",
 		"Create Note": "Створити нотатку",
 		"Append to Note": "Додати до нотатки",
 		"Read Notes": "Читати нотатки",

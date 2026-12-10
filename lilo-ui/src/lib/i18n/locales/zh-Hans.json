@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 天",
 		"archiveNever": "永不",
 		"archiveHelper": "未固定的标签页闲置达到此时间后会归档。固定标签页和文件夹内的标签页会保留。",
+		"autoDedupe": "自动关闭重复标签页",
 		"profileNamePlaceholder": "个人资料名称",
 		"create": "创建空间",
 		"deleteConfirmTitle": "删除“{name}”？",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "归档",
 		"emptySubtitleArchive": "闲置或被清除的未固定标签页会保存在这里。",
 		"sectionArchivedTabs": "已归档的标签页",
+		"sectionNotes": "笔记",
+		"sectionReports": "报告",
 		"archivedAgo": "归档于 {when}",
 		"showAllHistory": "在历史记录中显示全部结果",
 		"clearArchive": "清空归档",
@@ -1990,9 +1993,7 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "自动关闭重复标签页",
 		"Close Duplicate Tabs": "关闭重复标签页",
-		"Notes": "笔记",
 		"Create Note": "新建笔记",
 		"Append to Note": "追加到笔记",
 		"Read Notes": "读取笔记",

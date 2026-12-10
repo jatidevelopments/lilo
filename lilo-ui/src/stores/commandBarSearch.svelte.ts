@@ -1,4 +1,3 @@
-import type { BridgeReportResult } from "../lib/bridge/protocol";
 import { getTabPosition } from "./tabLayout.svelte";
 import { fuzzyMatch, fuzzySearch } from "../lib/fuzzySearch";
 import { hostOf, normalizeURLForMatch } from "../lib/url";
@@ -13,6 +12,7 @@ import {
 import type {
 	BridgeArchivedTab,
 	BridgeClosedTerminal,
+	BridgeEventPayloadMap,
 	BridgeSpaceSnapshot,
 	BridgeTerminalCompletion,
 	BridgeTerminalSummary,
@@ -1109,13 +1109,14 @@ function buildAllSections(
 	return sections;
 }
 
+export type DocumentSearchReplies = Partial<Pick<BridgeEventPayloadMap, "noteResults" | "reportResults">>;
+
 interface ComputeResultsParams {
 	parsed: ParsedInput;
 	historyResults: CommandResult[];
 	searchSuggestions: string[];
 	searchEngine: string;
-	noteResults?: BridgeReportResult[];
-	reportResults?: BridgeReportResult[];
+	documentResults?: DocumentSearchReplies;
 	terminalCompletions?: BridgeTerminalCompletion[];
 	terminals?: BridgeTerminalSummary[];
 	closedTerminals?: BridgeClosedTerminal[];
@@ -1174,10 +1175,14 @@ export function computeResults(
 		sectionDrafts = buildEmptySections(parsed.scope, historyResults);
 	} else if (parsed.scope === "all") {
 		sectionDrafts = buildAllSections(parsed, historyResults, searchSuggestions, searchEngine, params.spaces ?? [], params.autofill ?? true);
-		addSection(sectionDrafts, "notes", t("native.Notes"), (params.noteResults ?? []).map((note) =>
-			createResult(`note:${note.id}`, "note", note.title, { id: note.id }, { subtitle: note.snippet })));
-		addSection(sectionDrafts, "reports", t("native.Reports"), (params.reportResults ?? []).map((report) =>
-			createResult(`report:${report.id}`, "report", report.title, { id: report.id }, { subtitle: report.snippet })));
+		for (const [kind, section, key, reply] of [
+			["note", "notes", "commandBar.sectionNotes", params.documentResults?.noteResults],
+			["report", "reports", "commandBar.sectionReports", params.documentResults?.reportResults],
+		] as const) {
+			if (reply?.query !== parsed.query) continue;
+			addSection(sectionDrafts, section, t(key), reply.results.map(({ id, title, snippet }) =>
+				createResult(`${kind}:${id}`, kind, title, { id }, { subtitle: snippet })));
+		}
 	} else {
 		sectionDrafts = buildScopedSections(parsed.scope, parsed.query, historyResults, params.spaces ?? []);
 	}

@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 días",
 		"archiveNever": "Nunca",
 		"archiveHelper": "Las pestañas sin fijar se archivan tras este tiempo sin usarlas. Las pestañas fijadas y las de las carpetas permanecen.",
+		"autoDedupe": "Cerrar pestañas duplicadas automáticamente",
 		"profileNamePlaceholder": "Nombre del perfil",
 		"create": "Crear Espacio",
 		"deleteConfirmTitle": "¿Eliminar {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archivo",
 		"emptySubtitleArchive": "Aquí aparecen las pestañas sin fijar que quedan inactivas o se borran de la lista.",
 		"sectionArchivedTabs": "Pestañas archivadas",
+		"sectionNotes": "Notas",
+		"sectionReports": "Informes",
 		"archivedAgo": "Archivada {when}",
 		"showAllHistory": "Ver todos los resultados en el historial",
 		"clearArchive": "Vaciar archivo",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Seleccionar {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Cerrar pestañas duplicadas automáticamente",
 		"Close Duplicate Tabs": "Cerrar pestañas duplicadas",
-		"Notes": "Notas",
 		"Create Note": "Crear nota",
 		"Append to Note": "Añadir a la nota",
 		"Read Notes": "Leer notas",

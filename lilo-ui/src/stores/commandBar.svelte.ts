@@ -1,4 +1,3 @@
-import type { BridgeReportResult } from "../lib/bridge/protocol";
 import { on } from "../lib/bridge";
 import { omniboxActions, searchActions, settingsActions, tabActions, terminalActions } from "../lib/bridge/actions";
 import { copyText } from "../lib/clipboard";
@@ -17,6 +16,7 @@ import { getSetting } from "./settings.svelte";
 import {
 	type CommandResult,
 	type CommandSection,
+	type DocumentSearchReplies,
 	type SearchableEntry,
 	addressOf,
 	computeResults as _computeResults,
@@ -51,8 +51,7 @@ let _selectedIndex = $state(0);
 let _selectionMoved = false;
 // Off after a deletion until the next insertion, so backspacing never completes a host back.
 let _autofill = $state(true);
-let _noteResults: { query: string; results: BridgeReportResult[] } | undefined;
-let _reportResults: { query: string; results: BridgeReportResult[] } | undefined;
+let _documentResults: DocumentSearchReplies = {};
 let _historyResults: CommandResult[] = [];
 let _searchSuggestions: string[] = [];
 let _activeScope = $state<CommandScope>("all");
@@ -300,8 +299,7 @@ function computeResults(options: { pinSelection?: boolean } = {}): void {
 		{
 			parsed,
 			historyResults: _historyResults,
-			noteResults: _noteResults?.query === parsed.query ? _noteResults.results : undefined,
-			reportResults: _reportResults?.query === parsed.query ? _reportResults.results : undefined,
+			documentResults: _documentResults,
 			searchSuggestions: _searchSuggestions,
 			searchEngine: _searchEngine,
 			terminalCompletions: _terminalCompletions,
@@ -468,10 +466,7 @@ function scheduleSearchSuggest(query: string): void {
 		const pendingQuery = parsed.query;
 		_suggestTimer = setTimeout(() => {
 			searchActions.searchHistory(pendingQuery);
-			if (parsed.scope === "all") {
-				searchActions.searchReports(pendingQuery);
-				searchActions.searchNotes(pendingQuery);
-			}
+			if (parsed.scope === "all") searchActions.searchDocuments(pendingQuery);
 			if (parsed.scope === "all" && parsed.type === "search") {
 				searchActions.searchSuggestions(pendingQuery, _searchEngine);
 			}
@@ -559,8 +554,7 @@ export function closeCommandBar(): void {
 	_closedTerminals = [];
 	_pendingTerminalQuery = "";
 	_terminalListsRequested = false;
-	_reportResults = undefined;
-	_noteResults = undefined;
+	_documentResults = {};
 	_archivedTabs = [];
 	_archivedTabsRequested = false;
 	_moveTabId = "";
@@ -750,16 +744,13 @@ export function initCommandBarStore(): void {
 		_searchEngine = data.settings?.searchEngine ?? "google";
 		if (_open) computeResults();
 	});
-	on("noteResults", (data) => {
-		if (!_open || data.query !== _pendingHistoryQuery) return;
-		_noteResults = data;
-		computeResults({ pinSelection: true });
-	});
-	on("reportResults", (data) => {
-		if (!_open || data.query !== _pendingHistoryQuery) return;
-		_reportResults = data;
-		computeResults({ pinSelection: true });
-	});
+	for (const event of ["noteResults", "reportResults"] as const) {
+		on(event, (data) => {
+			if (!_open || data.query !== _pendingHistoryQuery) return;
+			_documentResults[event] = data;
+			computeResults({ pinSelection: true });
+		});
+	}
 	on("historyResults", (data) => {
 		keepFavicons(data.favicons);
 		setHistoryResults(data.query ?? "", data.results ?? []);

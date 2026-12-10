@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 giorni",
 		"archiveNever": "Mai",
 		"archiveHelper": "Le schede non fissate inattive da questo periodo vengono archiviate. Le schede fissate e quelle nelle cartelle restano.",
+		"autoDedupe": "Chiudi automaticamente le schede duplicate",
 		"profileNamePlaceholder": "Nome del profilo",
 		"create": "Crea spazio",
 		"deleteConfirmTitle": "Eliminare {name}?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archivio",
 		"emptySubtitleArchive": "Le schede non fissate inattive o rimosse finiscono qui.",
 		"sectionArchivedTabs": "Schede archiviate",
+		"sectionNotes": "Note",
+		"sectionReports": "Report",
 		"archivedAgo": "Archiviata {when}",
 		"showAllHistory": "Mostra tutti i risultati nella cronologia",
 		"clearArchive": "Svuota archivio",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Seleziona {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Chiudi automaticamente le schede duplicate",
 		"Close Duplicate Tabs": "Chiudi le schede duplicate",
-		"Notes": "Note",
 		"Create Note": "Crea nota",
 		"Append to Note": "Aggiungi alla nota",
 		"Read Notes": "Leggi le note",

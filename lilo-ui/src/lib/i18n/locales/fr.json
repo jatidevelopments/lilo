@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 jours",
 		"archiveNever": "Jamais",
 		"archiveHelper": "Les onglets non épinglés laissés de côté aussi longtemps sont archivés. Les onglets épinglés et ceux des dossiers restent.",
+		"autoDedupe": "Fermer automatiquement les onglets en double",
 		"profileNamePlaceholder": "Nom du profil",
 		"create": "Créer l'espace",
 		"deleteConfirmTitle": "Supprimer {name} ?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archives",
 		"emptySubtitleArchive": "Les onglets non épinglés inactifs, ou rangés, arrivent ici.",
 		"sectionArchivedTabs": "Onglets archivés",
+		"sectionNotes": "Notes",
+		"sectionReports": "Rapports",
 		"archivedAgo": "Archivé {when}",
 		"showAllHistory": "Afficher tous les résultats dans l'historique",
 		"clearArchive": "Vider les archives",
@@ -1990,9 +1993,7 @@
 		"selectRow": "Sélectionner {title}"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Fermer automatiquement les onglets en double",
 		"Close Duplicate Tabs": "Fermer les onglets en double",
-		"Notes": "Notes",
 		"Create Note": "Créer une note",
 		"Append to Note": "Ajouter à la note",
 		"Read Notes": "Lire les notes",

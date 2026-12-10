@@ -1100,6 +1100,7 @@
 		"archive30Days": "30 Tagen",
 		"archiveNever": "Nie",
 		"archiveHelper": "Nicht angeheftete Tabs werden nach dieser Zeit ohne Nutzung archiviert. Angeheftete Tabs und Tabs in Ordnern bleiben erhalten.",
+		"autoDedupe": "Doppelte Tabs automatisch schließen",
 		"profileNamePlaceholder": "Profilname",
 		"create": "Space erstellen",
 		"deleteConfirmTitle": "{name} löschen?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "Archiv",
 		"emptySubtitleArchive": "Nicht angeheftete Tabs landen nach längerer Inaktivität oder beim Leeren hier.",
 		"sectionArchivedTabs": "Archivierte Tabs",
+		"sectionNotes": "Notizen",
+		"sectionReports": "Berichte",
 		"archivedAgo": "Archiviert {when}",
 		"showAllHistory": "Alle Ergebnisse im Verlauf anzeigen",
 		"clearArchive": "Archiv leeren",
@@ -1990,9 +1993,7 @@
 		"selectRow": "{title} auswählen"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "Doppelte Tabs automatisch schließen",
 		"Close Duplicate Tabs": "Doppelte Tabs schließen",
-		"Notes": "Notizen",
 		"Create Note": "Notiz anlegen",
 		"Append to Note": "An Notiz anhängen",
 		"Read Notes": "Notizen lesen",

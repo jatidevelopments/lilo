@@ -1100,6 +1100,7 @@
 		"archive30Days": "30일",
 		"archiveNever": "안 함",
 		"archiveHelper": "고정되지 않은 탭을 이 시간 동안 사용하지 않으면 보관합니다. 고정된 탭과 폴더의 탭은 유지됩니다.",
+		"autoDedupe": "중복 탭 자동으로 닫기",
 		"profileNamePlaceholder": "프로필 이름",
 		"create": "스페이스 생성",
 		"deleteConfirmTitle": "{name} 항목을 삭제하겠습니까?",
@@ -1295,6 +1296,8 @@
 		"emptyTitleArchive": "보관함",
 		"emptySubtitleArchive": "사용하지 않거나 지운 고정되지 않은 탭이 여기에 보관됩니다.",
 		"sectionArchivedTabs": "보관된 탭",
+		"sectionNotes": "노트",
+		"sectionReports": "보고서",
 		"archivedAgo": "보관한 시간: {when}",
 		"showAllHistory": "방문 기록에서 모든 결과 보기",
 		"clearArchive": "보관함 비우기",
@@ -1990,9 +1993,7 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
-		"Close Duplicate Tabs Automatically": "중복 탭 자동으로 닫기",
 		"Close Duplicate Tabs": "중복 탭 닫기",
-		"Notes": "노트",
 		"Create Note": "노트 만들기",
 		"Append to Note": "노트에 추가",
 		"Read Notes": "노트 읽기",
