@@ -1069,7 +1069,7 @@ extension MainWindowController {
                             guard let window = unsafe controller.window else { return }
                             let alert = NSAlert()
                             alert.messageText = error.localizedDescription
-                            alert.beginSheetModal(for: window)
+                            alert.beginSheetModal(for: window, completionHandler: nil)
                         }
                     }
                 }
