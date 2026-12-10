@@ -196,7 +196,41 @@ extension AgentControl {
 }
 
 extension AgentControl {
-    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+    func janisDedupeTabs(_ arguments: [String: Any], session: AgentSession) async throws -> [String: String] {
+        guard let context, let rawId = arguments["spaceId"] as? String, let spaceId = UUID(uuidString: rawId),
+              let (space, visible) = janisVisibleSpaces(session).first(where: { $0.0.id == spaceId && !$0.0.isPrivate }),
+              let snapshot = context.browserState.space(id: spaceId) else {
+            throw AgentToolError("Destination Space is unavailable".localized, code: "not_found")
+        }
+        let persistedStates = context.windows.activeWindow?.loadPersistedInteractionStates(for: space) ?? [:]
+        let liveHost = context.browserState.liveHost(for: spaceId)
+        let visibleIds = Set(visible.map(\.id))
+        let projected = context.browserState.projectedSidebar(from: snapshot).tabs.filter { visibleIds.contains($0.id) }
+        let active = Set(context.windows.windows(showing: spaceId).compactMap { $0.tabManager.activeOpenTabId })
+            .union([snapshot.spaceTab.state.activeTabId].compactMap { $0 })
+        let candidates = projected.compactMap { tab -> (String, Tab)? in
+            guard let url = tab.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+            components.fragment = nil
+            return components.string.map { ($0, tab) }
+        }
+        let duplicates = Dictionary(grouping: candidates, by: { $0.0 }).values.flatMap { group -> [Tab] in
+            let ranked = group.map(\.1).sorted { lhs, rhs in
+                let left = lhs.lastActiveAt ?? .distantPast
+                let right = rhs.lastActiveAt ?? .distantPast
+                return left == right ? lhs.id.uuidString < rhs.id.uuidString : left > right
+            }
+            return ranked.dropFirst().filter { tab in
+                !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
+                    && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
+                    && persistedStates[tab.id] == nil && liveHost?.interactionState(for: tab.id) == nil
+                    && snapshot.spaceTab.protectingFolder(of: tab.id) == nil
+            }
+        }
+        guard !duplicates.isEmpty else { return ["closed": "0"] }
+        return try await janisCloseTabs(["tabIds": duplicates.map { number(for: $0.id) }], session: session, dedupe: true)
+    }
+
+    func janisCloseTabs(_ arguments: [String: Any], session: AgentSession, dedupe: Bool = false) async throws -> [String: String] {
         guard let context, let coordinator = context.sessionPersistenceCoordinator, let commander = context.windows.activeWindow else {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
         }
@@ -227,6 +261,12 @@ extension AgentControl {
                         staged.storeSpace(id: id, snapshot: .init(spaceTab: snapshot.spaceTab, engines: [:]))
                     }
                     for (space, tab) in targets {
+                        if dedupe, let snapshot = context.browserState.space(id: space.id),
+                           context.browserState.displayedTabIds.contains(tab.id) || snapshot.interactionStates[tab.id] != nil
+                               || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
+                            throw AgentToolError("The tab list changed".localized, code: "conflict",
+                                                 nextStep: "Load the current tab list.".localized)
+                        }
                         try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
                     }
                     return staged.persistableSpaceTabStates()

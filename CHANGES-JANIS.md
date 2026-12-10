@@ -153,3 +153,4 @@ Offene Abnahme: Privates Lesen über DOM-Werkzeuge und ausdrücklich adressierte
 - `space_create` entfällt: Die Koordination erfasst Tab-Zustände in der Profildatenbank, während Space-Metadaten separat gespeichert werden.
 - `folder_create`, `folder_rename` und `folder_delete` verwenden die nativen Ordnerbefehle mit transaktionaler Speicherung. Löschen setzt einen leeren Ordner voraus.
 - `tabs_close` speichert eine Tab-Liste desselben Profils in einer Transaktion und verwendet den nativen Aufräumpfad für sichtbare Tabs.
+- `tabs_dedupe` verwendet dieselbe transaktionale Tab-Schließung, vergleicht URLs ohne Fragment und erhält geschützte Tabs.

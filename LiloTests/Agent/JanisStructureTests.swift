@@ -85,4 +85,19 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(reply.meta["lilo/nextStep"] as? String, "Choose a destination in the same profile.".localized)
         XCTAssertEqual(context.browserState.owningSpaceId(forTab: tab.id), space.id)
     }
+
+    func testTabsDedupeIgnoresFragmentsAndPreservesPinnedTabs() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let older = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#older"), activate: false))
+        let pinned = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#pinned"), activate: false))
+        _ = try window.applyBrowserCommand(.setPinned(spaceId: space.id, tabId: pinned.id, isPinned: true))
+        let newest = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank?dedupe#newest")))
+        context.browserState.noteTabActivated(newest.id)
+        let reply = await client.callTool("tabs_dedupe", ["spaceId": space.id.uuidString])
+        XCTAssertFalse(reply.isError, reply.text)
+        XCTAssertNotEqual(context.browserState.durableTab(for: older.id)?.1.isClosed, false)
+        XCTAssertEqual(context.browserState.durableTab(for: pinned.id)?.1.isClosed, false)
+        XCTAssertEqual(context.browserState.durableTab(for: newest.id)?.1.isClosed, false)
+    }
 }

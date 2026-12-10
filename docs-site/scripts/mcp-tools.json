@@ -1,4 +1,5 @@
 {
+  "tabs_dedupe": "Closes older duplicates of a URL in one Space, ignoring fragments and keeping protected tabs.",
   "tabs_close": "Closes a set of tabs in one profile and returns the committed batch ID.",
   "folder_create": "Creates a folder and returns its ID and the committed batch ID.",
   "folder_rename": "Renames an existing folder in its Space.",
