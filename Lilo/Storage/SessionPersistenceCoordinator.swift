@@ -6,15 +6,28 @@ import GRDB
 @MainActor
 final class SessionPersistenceCoordinator {
     // janis: Reservations cover the live mutation as well as the storage commit.
-    enum StructureReservationError: Error { case busy }
+    enum StructureReservationError: Error { case busy, staleSpace(UUID), unavailableSpace(UUID) }
+
+    struct StructureRevision: Equatable {
+        let committed: Int64
+        let live: SessionPersistence.SaveDedupKey?
+    }
     private let draggingWindows = NSHashTable<MainWindowController>.weakObjects()
     private var reservedSpaces: Set<UUID> = []
     private let dbManager: DatabaseManager
     private let liveStore: (UUID) -> SessionPersistence?
+    private let canPersistStructure: (UUID, UUID) -> Bool
+    private let structureKey: (UUID) -> SessionPersistence.SaveDedupKey?
 
-    init(dbManager: DatabaseManager, liveStore: @escaping (UUID) -> SessionPersistence?) {
+    init(
+        dbManager: DatabaseManager, liveStore: @escaping (UUID) -> SessionPersistence?,
+        canPersistStructure: @escaping (UUID, UUID) -> Bool,
+        structureKey: @escaping (UUID) -> SessionPersistence.SaveDedupKey?
+    ) {
         self.dbManager = dbManager
         self.liveStore = liveStore
+        self.canPersistStructure = canPersistStructure
+        self.structureKey = structureKey
     }
 
     func setSidebarDragActive(_ active: Bool, in window: MainWindowController) {
@@ -43,22 +56,41 @@ final class SessionPersistenceCoordinator {
         return try perform()
     }
 
-    func structureRevisions(for spaceIds: Set<UUID>, inProfile profileId: UUID) throws -> [UUID: Int64] {
-        try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId)).structureRevisions(for: spaceIds)
+    func structureRevisions(for spaceIds: Set<UUID>, inProfile profileId: UUID) throws -> [UUID: StructureRevision] {
+        for spaceId in spaceIds where !canPersistStructure(spaceId, profileId) {
+            throw StructureReservationError.unavailableSpace(spaceId)
+        }
+        let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
+        let committed = try store.structureRevisions(for: spaceIds)
+        return Dictionary(uniqueKeysWithValues: committed.map { spaceId, revision in
+            (spaceId, StructureRevision(committed: revision, live: structureKey(spaceId)))
+        })
     }
 
+    // Prepare computes new states without publishing them. Apply the corresponding live
+    // change only after this method has committed, while the reservation is still held.
     func persistStructureBatch(
-        _ batch: SpaceTabStateStore.StructureBatch,
-        states: [(spaceId: UUID, state: SpaceTabState)],
-        inProfile profileId: UUID
+        id: UUID, owner: String, expected: [UUID: StructureRevision], inProfile profileId: UUID,
+        prepare: () throws -> [(spaceId: UUID, state: SpaceTabState)],
+        publish: () -> Void
     ) async throws {
         try await waitForSidebarDrag()
-        try withStructureReservation(spaces: Set(batch.revisions.keys)) {
+        let spaceIds = Set(expected.keys)
+        try withStructureReservation(spaces: spaceIds) {
+            for (spaceId, revision) in expected {
+                guard canPersistStructure(spaceId, profileId) else {
+                    throw StructureReservationError.unavailableSpace(spaceId)
+                }
+                guard revision.live == structureKey(spaceId) else { throw StructureReservationError.staleSpace(spaceId) }
+            }
+            let states = try prepare()
+            let batch = SpaceTabStateStore.StructureBatch(id: id, owner: owner, revisions: expected.mapValues(\.committed))
             if let persistence = liveStore(profileId) {
                 try persistence.saveStructureBatch(batch, states: states)
             } else {
                 try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId)).saveStructureBatch(batch, states: states)
             }
+            publish()
         }
     }
 

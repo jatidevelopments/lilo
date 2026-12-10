@@ -4,15 +4,18 @@ import os
 @testable import Lilo
 
 final class SpaceTabStateStoreTests: XCTestCase {
-    private var database: TemporaryProfileDatabase!
-    private var dbPool: DatabasePool { database.pool }
+    private var database: TemporaryProfileDatabase?
+    private var dbPool: DatabasePool {
+        guard let database else { preconditionFailure("Test database was not set up") }
+        return database.pool
+    }
 
     override func setUpWithError() throws {
         database = try TemporaryProfileDatabase()
     }
 
     override func tearDownWithError() throws {
-        database.tearDown()
+        database?.tearDown()
         database = nil
     }
 

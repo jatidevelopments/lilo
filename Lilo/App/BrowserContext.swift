@@ -281,7 +281,15 @@ final class BrowserContext {
         self.dbManager = dbManager
         sessionPersistenceCoordinator = SessionPersistenceCoordinator(
             dbManager: dbManager,
-            liveStore: { [weak self] in self?.profileContexts.existingContext(for: $0)?.sessionPersistence }
+            liveStore: { [weak self] in self?.profileContexts.existingContext(for: $0)?.sessionPersistence },
+            canPersistStructure: { [weak self] spaceId, profileId in
+                guard let self, let space = self.spaceManager?.space(with: spaceId) else { return false }
+                return space.profileId == profileId && !space.isPrivate && !self.unreadableSpaceIds.contains(spaceId)
+            },
+            structureKey: { [weak self] spaceId in
+                guard let spaceTab = self?.browserState.space(id: spaceId)?.spaceTab else { return nil }
+                return .init(spaceId: spaceId, structureToken: spaceTab.structureToken, durableRevision: spaceTab.durableRevision)
+            }
         )
         self.startupSnapshot = startupSnapshot
         self.settingsStore = settingsStore
