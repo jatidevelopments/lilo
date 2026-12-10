@@ -43,8 +43,12 @@ final class ReportsResources: NSObject, WKURLSchemeHandler, WKNavigationDelegate
               allowed[path] == nil, allowed.count < 3000 else { return }
         allowed[path] = target
         guard depth < 8, ["html", "htm", "css"].contains(file.pathExtension.lowercased()),
-              let source = target == page ? pageData.flatMap({ String(data: $0, encoding: .utf8) })
+              let text = target == page ? pageData.flatMap({ String(data: $0, encoding: .utf8) })
                   : (try? String(contentsOf: target, encoding: .utf8)) else { return }
+        let source = text.replacingOccurrences(
+            of: #"(?is)<!--.*?-->|(<script\b[^>]*>).*?</script\s*>"#,
+            with: "$1", options: .regularExpression
+        )
         let patterns = [
             #"(?i)\b(?:src|href|poster|srcset)\s*=\s*["']([^"'<>]+)["']"#,
             #"(?i)url\(\s*['"]?([^'")]+)['"]?\s*\)"#,

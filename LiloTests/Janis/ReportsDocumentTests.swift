@@ -111,6 +111,40 @@ final class ReportsDocumentTests: XCTestCase {
     }
 
     @MainActor
+    func testWebKitLoadsReferencedImageAndRejectsUnreferencedFetch() async throws {
+        let (_, path, home) = try ReportsFixture.makeIndex()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = URL(fileURLWithPath: path).deletingLastPathComponent()
+        let page = root.appendingPathComponent("index.html")
+        let html = """
+            <img id="image" src="image.png">
+            <script>
+            window.secret = "pending";
+            fetch("secret.txt").then(r => r.text()).then(s => window.secret = s,
+                                                        () => window.secret = "blocked");
+            </script>
+            """
+        try Data(html.utf8).write(to: page)
+        try Data("private".utf8).write(to: root.appendingPathComponent("secret.txt"))
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII="))
+        try png.write(to: root.appendingPathComponent("image.png"))
+        let resources = ReportsResources(page: page)
+        let web = WKWebView(frame: .zero, configuration: WKEngineFactory.reportConfiguration(handler: resources))
+        web.navigationDelegate = resources
+        web.load(URLRequest(url: try XCTUnwrap(URL(string: "report-resource://local/index.html"))))
+        let deadline = ContinuousClock.now + .seconds(5)
+        var observed: String?
+        repeat {
+            observed = try await web.evaluateJavaScript(
+                "document.getElementById('image')?.naturalWidth + ':' + window.secret"
+            ) as? String
+            if observed == "1:blocked" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < deadline
+        XCTAssertEqual(observed, "1:blocked")
+    }
+
+    @MainActor
     func testExistingUnreadableResourceIsCountedOnce() throws {
         try ReportsFixture.withIndex { index, _ in
             let root = index.url.deletingLastPathComponent()
