@@ -1990,6 +1990,10 @@
 		"selectRow": "Вибрати {title}"
 	},
 	"native": {
+		"Mark report done": "Позначити звіт як завершений",
+		"Mark report opened": "Позначити звіт як відкритий",
+		"Read Reports": "Читати звіти",
+		"Comment on page %lld: %@": "Коментар на сторінці %lld: %@",
 		"Reports": "Звіти",
 		"Open Reports Document…": "Відкрити документ Reports…",
 		"Copy share link": "Скопіювати посилання",

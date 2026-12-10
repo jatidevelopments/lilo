@@ -351,7 +351,8 @@ final class AgentCaptureTests: AgentToolTestCase {
             "devtools_command", "devtools_events", "network_mock", "network_response", "cookies", "emulate", "performance",
             "folder_create", "folder_rename", "folder_delete", "tabs_dedupe", "rules_explain", "rules_apply",
             "checkpoint_create", "checkpoint_list", "checkpoint_restore", "batch_undo", "structure_batch",
-            "tabs_archive", "tabs_close", "tabs_move", "download"
+            "tabs_archive", "tabs_close", "tabs_move", "download",
+            "reports_search", "report_open", "report_status", "report_comment", "report_share_link"
         ])
     }
 

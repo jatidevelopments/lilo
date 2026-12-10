@@ -1990,6 +1990,10 @@
 		"selectRow": "{title} selecteren"
 	},
 	"native": {
+		"Mark report done": "Rapport als voltooid markeren",
+		"Mark report opened": "Rapport als geopend markeren",
+		"Read Reports": "Rapporten lezen",
+		"Comment on page %lld: %@": "Opmerking op pagina %lld: %@",
 		"Reports": "Rapporten",
 		"Open Reports Document…": "Reports-document openen…",
 		"Copy share link": "Deellink kopiëren",

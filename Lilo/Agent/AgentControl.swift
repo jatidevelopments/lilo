@@ -615,12 +615,12 @@ final class AgentControl {
     /// Asks about an action on `engine`'s page in the window holding it, where its agent's conversation row turns amber
     /// until the answer. Answered before the tool's own deadline, so the agent learns the user is needed.
     /// janis: Document-scoped approval uses the existing consent drawer.
-    func askAboutAction(_ action: [String: String], engine: WKWebViewTab, session: AgentSession) async -> ConsentAnswer {
+    func askAboutAction(_ action: [String: String], engine: WKWebViewTab?, session: AgentSession) async -> ConsentAnswer {
         session.waitingForUser = true
         let conversation = session.conversationTabId
         if let conversation { askingConversations[conversation, default: 0] += 1; context?.conversations.questionChanged(tabId: conversation) }
         publishActivity()
-        let answer = await askConsent(session.clientName, action: action, tabId: engine.id, timeout: Self.actionConsentTimeout)
+        let answer = await askConsent(session.clientName, action: action, tabId: engine?.id, timeout: Self.actionConsentTimeout)
         session.waitingForUser = false
         if let conversation {
             askingConversations[conversation] = askingConversations[conversation].flatMap { $0 > 1 ? $0 - 1 : nil }

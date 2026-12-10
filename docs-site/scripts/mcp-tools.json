@@ -1,4 +1,9 @@
 {
+  "reports_search": "Searches indexed report text and titles with Reports CLI ranking and returns family IDs, metadata and excerpts.",
+  "report_open": "Opens a report as a Lilo document tab and returns its tab ID.",
+  "report_status": "Reads the current family status or asks for approval to mark the report opened or done.",
+  "report_comment": "Asks for approval to save a comment. Retry with the same negative decimal operation ID and payload.",
+  "report_share_link": "Reads the existing active link for the displayed version, or returns null.",
   "download": "Downloads an HTTP(S) file in the target tab’s profile and returns its ID, status, path, size and SHA-256 checksum.",
   "rules_explain": "Explains which sorting rules match and why the first one wins.",
   "rules_apply": "Applies the first matching rule to an accessible tab as a structure batch.",

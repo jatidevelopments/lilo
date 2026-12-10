@@ -10,6 +10,22 @@ enum AgentTools {
 
     private static let tabAndPageDefinitions: [[String: Any]] = [
         // janis: Browser-wide discovery uses the same visibility rules as tab lookups.
+        tool("reports_search", "Search indexed Reports titles and text in Reports CLI order.", [
+            "query": prop("string", "Search words."), "limit": prop("integer", "Result limit, 15 by default.")
+        ], required: ["query"]),
+        tool("report_open", "Open a report in a Lilo document tab.",
+             ["id": prop("string", "Report family ID from reports_search.")], required: ["id"]),
+        tool("report_status", "Read a report status or mark it opened or done with approval.", [
+            "id": prop("string", "Report family ID from reports_search."),
+            "status": ["type": "string", "enum": ["opened", "done"], "description": "Omit to read the current status."]
+        ], required: ["id"]),
+        tool("report_comment", "Add a comment to a report with approval.", [
+            "id": prop("string", "Report family ID from reports_search."), "body": prop("string", "Comment text."),
+            "page": prop("integer", "One-based page, 1 by default."),
+            "operationId": prop("string", "Caller-generated negative signed 64-bit decimal ID. Reuse it for retries.")
+        ], required: ["id", "body", "operationId"]),
+        tool("report_share_link", "Read the active share link for the displayed report version.",
+             ["id": prop("string", "Report family ID from reports_search.")], required: ["id"]),
         tool("folder_create", "Create a folder in a Space.",
              ["spaceId": prop("string", "Space ID."), "name": prop("string", "Folder name.")], required: ["spaceId", "name"]),
         tool("folder_rename", "Rename a folder.",
@@ -173,6 +189,14 @@ enum AgentTools {
             throw AgentToolError("Agent actions are stopped", code: "needs_user")
         }
         let level = try JanisAgentPolicy.level(name, arguments)
+        if ["reports_search", "report_open", "report_status", "report_comment", "report_share_link"].contains(name) {
+            guard arguments["tabId"] == nil else { throw AgentToolError("Use a report family ID", code: "unsupported") }
+            do {
+                return try await reportTool(name, arguments: arguments, level: level, session: session, control: control)
+            } catch let failure as ReportsIndex.Failure {
+                throw AgentToolError(failure.rawValue, code: failure.rawValue, nextStep: failure.nextStep.localized)
+            }
+        }
         let target = control.janisTarget(arguments["tabId"], session: session)
         if let (space, tab, owned) = target {
             let profile = control.janisProfile(of: space)
@@ -248,6 +272,95 @@ enum AgentTools {
             control.context?.spaceManager?.spaces(for: profileId).first.map { control.janisProfile(of: $0).rawValue }
         } ?? JanisAgentPolicy.Profile.disposable.rawValue
         return try await dispatch(name, arguments: arguments, session: session, control: control)
+    }
+
+    private static func reportTool(
+        _ name: String, arguments: [String: Any], level: JanisAgentPolicy.Level, session: AgentSession, control: AgentControl
+    ) async throws -> [AgentContent] {
+        let index = ReportsIndex()
+        let id = arguments["id"] as? String ?? ""
+        let family = name == "reports_search" ? nil : try index.family(id: id)
+        control.followConversation(session)
+        let profileId = session.profileId
+        let spaceId = session.conversationSpaceId
+        let profile = control.janisProfile(id: profileId)
+        AgentCallSent.current?.profile = profile.rawValue
+        let consequential = level == .consequential
+        if consequential && profile == .personal { throw JanisAgentPolicy.personalConsequential }
+
+        let status = (arguments["status"] as? String).flatMap(ReportsIndex.Status.init(rawValue:))
+        let operation = (arguments["operationId"] as? String).flatMap { Int64($0) }
+        let body = arguments["body"] as? String ?? ""
+        let page = arguments["page"] as? Int64 ?? 1
+        if name == "report_status", consequential, status == nil { throw ReportsIndex.Failure.conflict }
+        if name == "report_comment", !(operation.map { $0 < 0 } == true && page > 0 &&
+                                       !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+            throw ReportsIndex.Failure.conflict
+        }
+        if consequential || JanisAgentPolicy.requiresConsent(level, profile: profile) {
+            let label: String
+            if name == "report_comment" {
+                label = unsafe String(format: "Comment on page %lld: %@".localized, page, body)
+            } else if let status {
+                label = status == .done ? "Mark report done".localized : "Mark report opened".localized
+            } else {
+                label = "Read Reports".localized
+            }
+            let answer = await control.askAboutAction([
+                "kind": "report", "label": label, "site": "Reports".localized, "tab": family?.current.title ?? "Reports".localized
+            ], engine: nil, session: session)
+            AgentCallSent.current?.consent = answer
+            switch answer {
+            case .allowed: break
+            case .denied: throw AgentToolError("Reports action declined", code: "needs_user", consent: .denied)
+            case .expired: throw AgentControl.expiredConsentError(timeout: AgentControl.actionConsentTimeout)
+            case .unavailable: throw AgentControl.unavailableConsentError
+            }
+            try Task.checkCancellation()
+            control.followConversation(session)
+            guard spaceId == session.conversationSpaceId, profileId == session.profileId,
+                  profile == control.janisProfile(id: session.profileId),
+                  !control.janisStopped, !session.janisStopped, !session.connection.isClosed else {
+                throw JanisAgentPolicy.changed
+            }
+            if let family, try index.family(id: id).current != family.current { throw JanisAgentPolicy.changed }
+        }
+
+        if name == "reports_search" {
+            guard let query = arguments["query"] as? String else { throw ReportsIndex.Failure.conflict }
+            let limit = arguments["limit"] as? Int ?? 15
+            let hits = try await Task.detached { try index.search(query, limit: limit) }.value
+            try Task.checkCancellation()
+            guard !control.janisStopped, !session.janisStopped, !session.connection.isClosed else { throw JanisAgentPolicy.changed }
+            return [.text(json(hits.map(\.json)))]
+        }
+        guard let family else { throw ReportsIndex.Failure.notFound }
+        switch name {
+        case "report_open":
+            let (space, host) = try control.agentSpace(for: session)
+            guard control.janisProfile(of: space) == profile else { throw JanisAgentPolicy.changed }
+            guard let window = host ?? control.context?.windows.activeWindow else { throw AgentControl.unavailableConsentError }
+            let document = try index.document(path: family.current.path, reference: family.reference)
+            let folderId = space.id == session.isolatedSpaceId ? nil : try control.agentFolder(for: session, create: true).folderId
+            let tab = try window.showReportsDocument(document, in: space.id, folderId: folderId, activate: host != nil)
+            if space.id == session.isolatedSpaceId { session.explicitIsolatedTabIds.insert(tab.id) }
+            return [.text(json(["id": id, "tabId": control.number(for: tab.id)]))]
+        case "report_status":
+            if let status {
+                try index.mark(status, path: family.current.path, approved: family.current)
+                AgentCallSent.current?.write = true
+                return [.text(json(["id": id, "marked": status.rawValue]))]
+            }
+            return [.text(json(["id": id, "status": family.status]))]
+        case "report_comment":
+            guard let operation else { throw ReportsIndex.Failure.conflict }
+            try index.comment(path: family.current.path, page: page, body: body, operation: operation, approved: family.current)
+            AgentCallSent.current?.write = true
+            return [.text(json(["id": id, "operationId": String(operation)]))]
+        default:
+            let document = try index.document(path: family.current.path, reference: family.reference)
+            return [.text(json(["id": id, "url": document.share.map { $0 as Any } ?? NSNull()]))]
+        }
     }
 
     // janis: Do not print a partially loaded document.

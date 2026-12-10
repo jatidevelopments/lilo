@@ -183,9 +183,14 @@ final class ReportsDocumentView: NSView {
 
 extension MainWindowController {
     @discardableResult
-    func showReportsDocument(_ report: ReportsDocument, in spaceId: UUID, activate: Bool = true) throws -> Tab {
+    func showReportsDocument(_ report: ReportsDocument, in spaceId: UUID, folderId: UUID? = nil, activate: Bool = true) throws -> Tab {
         let tab = Tab(url: report.reference.url, title: report.version.title, spaceId: spaceId, kind: .document)
         _ = try applyBrowserCommand(.createTab(spaceId: spaceId, tab: tab, activate: activate))
+        if let folderId {
+            _ = try applyBrowserCommand(.moveSidebarItem(
+                spaceId: spaceId, kind: .tab, itemId: tab.id, parentFolderId: folderId, section: .unpinned, insert: .index(Int.max)
+            ))
+        }
         if activate { tabManager.activateTabRuntime(id: tab.id) }
         return tab
     }

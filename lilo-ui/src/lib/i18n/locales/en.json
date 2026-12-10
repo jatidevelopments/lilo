@@ -1990,6 +1990,10 @@
 		"selectRow": "Select {title}"
 	},
 	"native": {
+		"Mark report done": "Mark report done",
+		"Mark report opened": "Mark report opened",
+		"Read Reports": "Read Reports",
+		"Comment on page %lld: %@": "Comment on page %lld: %@",
 		"Reports": "Reports",
 		"Open Reports Document…": "Open Reports Document…",
 		"Copy share link": "Copy share link",

@@ -390,6 +390,14 @@ final class JanisAgentPhaseOneTests: AgentToolTestCase {
         XCTAssertNotNil(entry["endedAt"] as? String)
     }
 
+    func testReportsToolLevels() throws {
+        for name in ["reports_search", "report_open", "report_status", "report_share_link"] {
+            XCTAssertEqual(try JanisAgentPolicy.level(name, [:]), .read)
+        }
+        XCTAssertEqual(try JanisAgentPolicy.level("report_status", ["status": "done"]), .consequential)
+        XCTAssertEqual(try JanisAgentPolicy.level("report_comment", [:]), .consequential)
+    }
+
     func testEveryPublishedToolHasAnExplicitLevel() {
         for name in AgentTools.toolNames {
             XCTAssertNotNil(JanisAgentPolicy.levels[name], name)

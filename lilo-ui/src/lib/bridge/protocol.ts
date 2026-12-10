@@ -1506,7 +1506,7 @@ export interface BridgeShortcutConflict {
 /** A click ("click") or form submission ("enter") an agent is about to make on a control labelled `label`. */
 export interface BridgeAgentAction {
 	/** For "upload", `label` is the file's path; for "fetch", the request's method and URL. */
-	kind: "click" | "enter" | "fetch" | "upload";
+	kind: "click" | "enter" | "fetch" | "upload" | "report";
 	label: string;
 	site: string;
 	tab: string;

@@ -91,9 +91,10 @@ struct ReportsIndex: Sendable {
         guard !exists.isEmpty else { throw Failure.notFound }
     }
 
-    func mark(_ status: Status, path: String, now: Date = .now) throws {
+    func mark(_ status: Status, path: String, now: Date = .now, approved: Entry? = nil) throws {
         let column = status.rawValue
         try access(writing: true) { db in
+            try verifyApproved(approved, db: db)
             try Self.requireReport(db, path: path)
             try Self.run(db, """
                 INSERT INTO state(path, \(column)) VALUES(?,?)
@@ -104,7 +105,7 @@ struct ReportsIndex: Sendable {
 
     enum Status: String { case opened, done }
 
-    func comment(path: String, page: Int64 = 1, body: String, operation: Int64) throws {
+    func comment(path: String, page: Int64 = 1, body: String, operation: Int64, approved: Entry? = nil) throws {
         guard operation < 0, page > 0, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw Failure.conflict
         }
@@ -116,6 +117,7 @@ struct ReportsIndex: Sendable {
                 guard matches else { throw Failure.conflict }
                 return
             }
+            try verifyApproved(approved, db: db)
             try Self.requireReport(db, path: path)
             try Self.run(db, "INSERT INTO comments(id,path,page,body,created) VALUES(?,?,?,?,?)",
                          [.integer(operation), .text(path), .integer(page), .text(body), .number(Date.now.timeIntervalSince1970)])
@@ -164,7 +166,7 @@ extension ReportsIndex {
             formatter.dateFormat = "dd.MM.yyyy HH:mm"
             return [
                 "id": family.id, "path": family.current.path, "title": family.current.title,
-                "project": project, "subproject": subproject as Any? ?? NSNull(), "status": family.status,
+                "project": project, "subproject": subproject.map { $0 as Any } ?? NSNull(), "status": family.status,
                 "pages": family.current.pages, "versions": family.versions, "comments": family.comments,
                 "date": formatter.string(from: Date(timeIntervalSince1970: family.date)), "snippet": snippet
             ]
@@ -201,6 +203,11 @@ extension ReportsIndex {
         return try document(path: family.current.path, reference: family.reference)
     }
 
+    private func verifyApproved(_ entry: Entry?, db: OpaquePointer) throws {
+        guard let entry else { return }
+        guard try families(db).contains(where: { $0.current == entry }) else { throw Failure.conflict }
+    }
+
     func family(id: String) throws -> Family {
         try access { db in
             guard let family = try families(db).first(where: { $0.id == id }) else { throw Failure.notFound }
@@ -231,7 +238,7 @@ extension ReportsIndex {
         let familyIDs = first.mapValues { Self.reportID(path: (live[$0.key] ?? $0).path) }
         let groups = Dictionary(grouping: keys) { familyIDs[$0, default: ""] }
         let states = try Self.rows(db, "SELECT path,opened,done FROM state") { row in
-            (Self.string(row, 0), (unsafe sqlite3_column_double(row, 1),
+            (Self.string(row, 0), (unsafe sqlite3_column_type(row, 1) == SQLITE_NULL ? nil : unsafe sqlite3_column_double(row, 1),
                                   unsafe sqlite3_column_type(row, 2) == SQLITE_NULL ? nil : unsafe sqlite3_column_double(row, 2)))
         }
         let counts = try Self.rows(db, "SELECT path,count(*) FROM comments GROUP BY path") {

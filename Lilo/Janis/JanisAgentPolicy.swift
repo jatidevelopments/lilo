@@ -4,10 +4,12 @@ import WebKit
 // janis: Capabilities are granted to a target, never inherited from the session's profile.
 @MainActor
 enum JanisAgentPolicy {
-    enum Level: Int { case metadata = 1, read, input, structure }
+    enum Level: Int { case metadata = 1, read, input, structure, consequential }
     enum Profile: String { case disposable, work, personal }
 
     static let levels: [String: Level] = [
+        "reports_search": .read, "report_open": .read, "report_status": .read,
+        "report_comment": .consequential, "report_share_link": .read,
         "tabs_list": .metadata, "tabs_context_mcp": .metadata, "list_profiles": .metadata,
         "browser_config": .metadata, "list_connected_browsers": .metadata,
         "download": .read, "page_pdf": .read, "read_page": .read, "find": .read, "get_page_text": .read, "wait_for": .read,
@@ -33,6 +35,7 @@ enum JanisAgentPolicy {
         guard let level = levels[name] else { throw AgentToolError("Tool is unavailable") }
         if name == "computer", let action = arguments["action"] as? String, ["screenshot", "zoom"].contains(action) { return .read }
         if name == "tabs_context_mcp", arguments["createIfEmpty"] as? Bool == true || arguments["title"] != nil { return .structure }
+        if name == "report_status", arguments["status"] != nil { return .consequential }
         return level
     }
 
@@ -122,8 +125,13 @@ extension AgentControl {
     }
 
     func janisProfile(of space: Space) -> JanisAgentPolicy.Profile {
-        if context?.settingsStore?.get(Self.agentsProfileKey) == space.profileId.uuidString { return .disposable }
-        if context?.settingsStore?.get(JanisAgentPolicy.workKey) == space.profileId.uuidString { return .work }
+        janisProfile(id: space.profileId)
+    }
+
+    func janisProfile(id: UUID?) -> JanisAgentPolicy.Profile {
+        guard let id else { return .disposable }
+        if context?.settingsStore?.get(Self.agentsProfileKey) == id.uuidString { return .disposable }
+        if context?.settingsStore?.get(JanisAgentPolicy.workKey) == id.uuidString { return .work }
         return .personal
     }
 

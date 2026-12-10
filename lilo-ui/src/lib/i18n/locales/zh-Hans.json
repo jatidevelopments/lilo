@@ -1990,6 +1990,10 @@
 		"selectRow": "选择 {title}"
 	},
 	"native": {
+		"Mark report done": "将报告标记为已完成",
+		"Mark report opened": "将报告标记为已打开",
+		"Read Reports": "阅读报告",
+		"Comment on page %lld: %@": "第 %lld 页的评论：%@",
 		"Reports": "报告",
 		"Open Reports Document…": "打开 Reports 文档…",
 		"Copy share link": "复制分享链接",

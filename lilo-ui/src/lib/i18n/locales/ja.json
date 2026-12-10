@@ -1990,6 +1990,10 @@
 		"selectRow": "{title} を選択"
 	},
 	"native": {
+		"Mark report done": "レポートを完了にする",
+		"Mark report opened": "レポートを開封済みにする",
+		"Read Reports": "レポートを読む",
+		"Comment on page %lld: %@": "%lld ページへのコメント: %@",
 		"Reports": "レポート",
 		"Open Reports Document…": "Reports書類を開く…",
 		"Copy share link": "共有リンクをコピー",

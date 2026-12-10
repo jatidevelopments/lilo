@@ -32,7 +32,7 @@
   iconImage={extension?.iconDataURL || undefined}
   dismissLabel={t("permissionPrompt.deny")}
   confirmLabel={t(agentAction ? "permissionPrompt.allowOnce" : "permissionPrompt.allow")}
-  alternateLabel={agentAction?.site && agentAction.kind !== "upload" ? t("permissionPrompt.alwaysAllowOnSite") : undefined}
+  alternateLabel={agentAction?.site && agentAction.kind !== "upload" && agentAction.kind !== "report" ? t("permissionPrompt.alwaysAllowOnSite") : undefined}
   ondismiss={() => respondToPermissionRequest(request, false)}
   onconfirm={() => respondToPermissionRequest(request, true)}
   onalternate={() => respondToPermissionRequest(request, true, agentAction?.site)}
@@ -42,7 +42,10 @@
   {:else if request.kind === "agentControl"}
     <!-- Only an agent's action comes here: one asking to connect gets the modal. -->
     <strong>{request.clientName}</strong>
-    {#if agentAction}
+    {#if agentAction?.kind === "report"}
+      · {agentAction.tab} · {agentAction.label}
+      <span class="request-note">{t("permissionPrompt.agentWaitsForAnswer")}</span>
+    {:else if agentAction}
       {t({
         enter: "permissionPrompt.agentSubmit",
         fetch: "permissionPrompt.agentFetch",

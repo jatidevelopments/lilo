@@ -76,4 +76,49 @@ final class ReportsSearchTests: XCTestCase {
             XCTAssertEqual(ReportsDocument.Reference(url: report.reference.url), report.reference)
         }
     }
+
+    func testCLISearchRankingAndMetadata() throws {
+        try ReportsFixture.withIndex { index, original in
+            let root = index.url.deletingLastPathComponent()
+            let other = root.appendingPathComponent("Second.pdf").path
+            let alias = root.appendingPathComponent("Second copy.pdf").path
+            let orphan = root.appendingPathComponent("Deleted.pdf").path
+            try index.access(writing: true) { db in
+                for path in [other, alias] {
+                    try ReportsIndex.run(db, "INSERT INTO docs VALUES(?,2,'Canonical title',4,1,'cd5678')", [.text(path)])
+                }
+                try ReportsIndex.run(db, "INSERT INTO state VALUES(?,3,NULL)", [.text(alias)])
+                try ReportsIndex.run(db, "INSERT INTO comments VALUES(1,?,1,'Existing',3)", [.text(alias)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'','forecast forecast forecast')", [.text(orphan)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'','forecast forecast')", [.text(alias)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'','forecast forecast')", [.text(other)])
+                try ReportsIndex.run(db, "INSERT INTO fts VALUES(?,'','short forecast with several surrounding words')", [.text(original)])
+            }
+            // reports.py cmd_search first selects ranked FTS paths, then skips missing families and repeated IDs.
+            let expected = try index.access { db in
+                try ReportsIndex.rows(db, """
+                    SELECT path, snippet(fts, -1, '«', '»', '…', 14)
+                    FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT 300
+                    """, [.text("\"fore\"*")]) { (ReportsIndex.string($0, 0), ReportsIndex.string($0, 1)) }
+            }
+            let secondFamilySnippet = try XCTUnwrap(expected.first { $0.0 == other || $0.0 == alias }?.1)
+            let hits = try index.search("fore", baseline: 0)
+            XCTAssertEqual(hits.map(\.family.id), ["Weitere||second", ReportsIndex.reportID(path: original)])
+            XCTAssertEqual(hits.map(\.family.current.path), [other, original])
+            XCTAssertEqual(hits.first?.snippet, secondFamilySnippet)
+            XCTAssertEqual(try index.search("fore", limit: 1, baseline: 0).count, 1)
+            let row = try XCTUnwrap(hits.first?.json)
+            XCTAssertEqual(row["title"] as? String, "Canonical title")
+            XCTAssertEqual(row["project"] as? String, "Weitere")
+            XCTAssertTrue(row["subproject"] is NSNull)
+            XCTAssertEqual(row["status"] as? String, "read")
+            XCTAssertEqual(row["pages"] as? Int, 4)
+            XCTAssertEqual(row["versions"] as? Int, 1)
+            XCTAssertEqual(row["comments"] as? Int, 1)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "dd.MM.yyyy HH:mm"
+            XCTAssertEqual(row["date"] as? String, formatter.string(from: Date(timeIntervalSince1970: 2)))
+        }
+    }
 }

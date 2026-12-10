@@ -1990,6 +1990,10 @@
 		"selectRow": "{title} 선택"
 	},
 	"native": {
+		"Mark report done": "보고서를 완료로 표시",
+		"Mark report opened": "보고서를 열어본 것으로 표시",
+		"Read Reports": "보고서 읽기",
+		"Comment on page %lld: %@": "%lld페이지에 댓글: %@",
 		"Reports": "보고서",
 		"Open Reports Document…": "Reports 문서 열기…",
 		"Copy share link": "공유 링크 복사",
