@@ -120,11 +120,31 @@ final class JanisDownloadTests: AgentToolTestCase {
         XCTAssertTrue(WKBackend.agentFilenameIsValid("notes.pdf", in: directory))
     }
 
-    func testDownloadF2UsesDashTwoForReservedName() {
-        let folder = FileManager.default.temporaryDirectory
-        let reserved = folder.appendingPathComponent("file.zip").path
-        XCTAssertEqual(WKBackend.resolveDestination(for: "file.zip", in: folder, reserved: [reserved], agent: true).lastPathComponent,
-                       "file-2.zip")
+    func testDownloadF2ReservesTheSameNameAcrossProfiles() async throws {
+        let filename = "\(UUID()).zip"
+        let server = try await TinyHTTPServer { _ in
+            ("200 OK", ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=\(filename)"], Data([1]))
+        }
+        defer { withExtendedLifetime(server) {} }
+        let otherID = try XCTUnwrap(context.profileManager).createProfile(name: "Other download profile").id
+        let first = try context.profileContexts.context(for: space.profileId).downloads
+        let second = try context.profileContexts.context(for: otherID).downloads
+        let tab = try await newAgentTab()
+        let engine = try engine(forTab: tab)
+        let manager = context.downloadManager
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/file"))
+        let folder = BuildIdentity.defaultDownloadsDirectory
+        let expected = folder.appendingPathComponent(filename)
+        let alternate = folder.appendingPathComponent(expected.deletingPathExtension().lastPathComponent + "-2.zip")
+        // Hold one profile's reservation before its first byte, while the other picks its name.
+        XCTAssertTrue(InFlightDownloads.reserve(expected))
+        defer {
+            InFlightDownloads.release(expected)
+            try? FileManager.default.removeItem(at: alternate)
+        }
+        manager.attach(first)
+        let item = try await manager.agentDownload(URLRequest(url: url), in: engine.wkWebView, store: second)
+        XCTAssertEqual(item.filename, alternate.lastPathComponent)
     }
 
     func testDownloadF3CancellationRemovesPartialFile() async throws {
@@ -140,7 +160,9 @@ final class JanisDownloadTests: AgentToolTestCase {
         let manager = context.downloadManager
         var destination: String?
         let observer = manager.addObserver { item in
-            guard item.filename == filename, item.state == .inProgress, let id = item.id, destination == nil else { return }
+            guard item.filename == filename, item.state == .inProgress, let id = item.id, destination == nil,
+                  let attributes = try? FileManager.default.attributesOfItem(atPath: item.destinationPath),
+                  let size = attributes[.size] as? NSNumber, size.int64Value > 0 else { return }
             destination = item.destinationPath
             Task { await manager.cancel(id: id, in: store) }
         }
