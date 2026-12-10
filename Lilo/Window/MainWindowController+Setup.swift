@@ -639,6 +639,14 @@ extension MainWindowController {
                     guard let self, let profileId = profileContext?.profileId else { return }
                     entries.forEach { self.context.faviconService.warmIfAbsent(host: $0.host, dataURL: $0.dataURL, dominantColor: $0.dominantColor, partition: profileId) }
                 },
+                archiveTabs: { [weak self] entries in
+                    guard let self else { return 0 }
+                    var existing = Set(context.tabArchive.entries.filter { $0.spaceId == entries.first?.spaceId }.map(\.url))
+                    let new = entries.filter { existing.insert($0.url).inserted }
+                    for entry in new { context.tabArchive.add(entry) }
+                    if !new.isEmpty { context.saveTabArchive() }
+                    return new.count
+                },
                 personalProfileId: { [weak self] in self?.context.profileManager?.defaultProfile?.id } // janis: BrowserOS target.
             ))
         }))

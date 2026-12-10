@@ -4,13 +4,18 @@ import Foundation
 enum ChromiumSession {
     /// The newest `Sessions/Session_<time>`, or the profile root's `Current Session`/`Last Session` of older versions.
     static func file(in profile: URL) -> URL? {
+        files(in: profile).first
+    }
+
+    static func files(in profile: URL) -> [URL] {
         let sessions = profile.appendingPathComponent("Sessions")
         let names = (try? FileManager.default.contentsOfDirectory(atPath: sessions.path)) ?? []
-        if let newest = names.compactMap({ name in name.hasPrefix("Session_") ? Int64(name.dropFirst(8)).map { ($0, name) } : nil }).max(by: { $0.0 < $1.0 }) {
-            return sessions.appendingPathComponent(newest.1)
-        }
+        let ordered = names.compactMap { name in
+            name.hasPrefix("Session_") ? Int64(name.dropFirst(8)).map { ($0, name) } : nil
+        }.sorted { $0.0 > $1.0 }
+        if !ordered.isEmpty { return ordered.map { sessions.appendingPathComponent($0.1) } }
         return ["Current Session", "Last Session"].map { profile.appendingPathComponent($0) }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     /// "SNSS", an int32 version, then `[uint16 size][uint8 id][payload]` records. Struct payloads are

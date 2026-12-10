@@ -41,6 +41,8 @@ final class BrowserImporterTests: XCTestCase {
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbPath + suffix) }
     }
 
+    private var archived: [TabArchive.Entry] = []
+
     private func importer() -> BrowserImporter {
         BrowserImporter(sink: .init(
             activeProfileId: { [unowned self] in profileId },
@@ -82,6 +84,7 @@ final class BrowserImporterTests: XCTestCase {
             pinExtensions: { _ in },
             otherBookmarksTitle: { "Other Bookmarks (\($0))" },
             warmFavicons: { _ in },
+            archiveTabs: { [unowned self] entries in archived += entries; return entries.count },
             personalProfileId: { [unowned self] in personalProfileId }
         ), home: home)
     }
@@ -99,6 +102,31 @@ final class BrowserImporterTests: XCTestCase {
         let target = try XCTUnwrap(createdSpaces.first)
         XCTAssertEqual(spaceProfiles[target], personalProfileId)
         XCTAssertTrue(applied.isEmpty)
+    }
+
+    func testBrowserOSArchives140OldTabsAndOpensOnlyLatestSession() async throws {
+        let directory = home.appendingPathComponent("Library/Application Support/BrowserOS/Default/Sessions")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var old = SNSSWriter()
+        for index in 0..<140 {
+            let tab = Int32(index + 1)
+            old.tabWindow(1, tab: tab, index: Int32(index))
+            old.navigations(tab: tab, [("https://old.example/\(index)", "Old")], selected: 0)
+        }
+        try old.data.write(to: directory.appendingPathComponent("Session_1"))
+        var latest = SNSSWriter()
+        latest.tabWindow(1, tab: 1, index: 0)
+        latest.navigations(tab: 1, [("https://latest.example/", "Latest")], selected: 0)
+        try latest.data.write(to: directory.appendingPathComponent("Session_2"))
+
+        let sources = BrowserImportScanner.scan(home: home, isInstalled: { $0 == "com.browseros.BrowserOS" })
+        let selection = BrowserImporter.Selection(sourceId: "browseros", profileId: "Default", kinds: [.tabs], extensionIds: [])
+        let summary = await importer().run([selection], sources: sources) { _ in }
+        let target = try XCTUnwrap(spaceIds.values.first)
+        XCTAssertEqual(savedStates[target]?.tree.unpinned.map(Self.title), ["Latest"])
+        XCTAssertEqual(archived.count, 140)
+        XCTAssertTrue(archived.allSatisfy { $0.spaceId == target })
+        XCTAssertEqual(summary.first?.imported, 141)
     }
 
     func testImportsBarAndOtherBookmarksIntoTheActiveSpaceOnce() async {

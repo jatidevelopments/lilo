@@ -4,7 +4,7 @@ import GRDB
 enum ChromiumReader {
     /// `arc` is Arc's sidebar file and the ids of every scanned Arc profile.
     static func read(profile: ImportProfile, kinds: Set<ImportKind>, arc: (sidebar: URL, profiles: [String])?,
-                     password: () throws -> String) -> ImportReadResult {
+                     archiveOlderSessions: Bool = false, password: () throws -> String) -> ImportReadResult {
         var result = ImportReadResult()
         let dir = profile.url
         if kinds.contains(.bookmarks) {
@@ -24,8 +24,15 @@ enum ChromiumReader {
                     bundle.favorites = arc.favorites
                     bundle.spaces = arc.spaces
                 } else {
-                    guard let url = ChromiumSession.file(in: dir) else { throw ImportError.missingFile("Sessions") }
+                    let sessions = ChromiumSession.files(in: dir)
+                    guard let url = sessions.first else { throw ImportError.missingFile("Sessions") }
                     (bundle.pinnedTabs, bundle.openTabs) = try ChromiumSession.parse(Data(contentsOf: url))
+                    if archiveOlderSessions {
+                        for earlier in sessions.dropFirst() {
+                            guard let old = try? ChromiumSession.parse(Data(contentsOf: earlier)) else { continue }
+                            bundle.archivedTabs += old.pinned + old.open
+                        }
+                    }
                 }
             }
         }

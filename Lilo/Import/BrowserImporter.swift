@@ -54,6 +54,7 @@ final class BrowserImporter {
         /// Puts imported favicons in the live cache so the sidebar shows them right away.
         var warmFavicons: ([FaviconStore.Entry]) -> Void
         // janis: Resolve the personal profile by its stable default identity.
+        var archiveTabs: ([TabArchive.Entry]) -> Int = { _ in 0 }
         var personalProfileId: () -> UUID? = { nil }
     }
 
@@ -144,7 +145,14 @@ final class BrowserImporter {
                     if !saves.isEmpty { try sink.saveSpaceStates(saves, lilo.profileId) }
                     let tabs = built.reduce(0) { $0 + Self.count($1.pinned + $1.bookmarked + $1.unpinned) }
                     if kinds.contains(.bookmarks) { item(.bookmarks, imported: Self.count(built[0].bookmarks)) }
-                    if kinds.contains(.tabs) { item(.tabs, imported: tabs) }
+                    if kinds.contains(.tabs) {
+                        var seen = Set(Self.flattened(bundle.pinnedTabs + bundle.openTabs).compactMap(\.url))
+                        let older = Self.flattened(bundle.archivedTabs).compactMap { bookmark -> TabArchive.Entry? in
+                            guard let raw = bookmark.url, let url = URL(string: raw), seen.insert(raw).inserted else { return nil }
+                            return TabArchive.Entry(spaceId: lilo.spaceId, url: url, title: bookmark.title)
+                        }
+                        item(.tabs, imported: tabs + (older.isEmpty ? 0 : sink.archiveTabs(older)))
+                    }
                 } catch {
                     let cause = ImportError.cause(of: error, "Importing \(source.id) bookmarks and tabs")
                     if kinds.contains(.bookmarks) { item(.bookmarks, imported: 0, error: cause) }
@@ -240,7 +248,7 @@ final class BrowserImporter {
         switch source.family {
         case .chromium:
             let arc = source.id == "arc" ? (BrowserImportScanner.arcSidebarURL(home: home), source.profiles.map(\.id)) : nil
-            return ChromiumReader.read(profile: profile, kinds: kinds, arc: arc) {
+            return ChromiumReader.read(profile: profile, kinds: kinds, arc: arc, archiveOlderSessions: source.id == "browseros") {
                 try ChromiumCookieDecryptor.keychainPassword(service: source.keychainService ?? "")
             }
         case .safari:

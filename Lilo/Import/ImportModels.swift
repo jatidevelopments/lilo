@@ -63,6 +63,7 @@ struct ImportBundle: Sendable {
     /// Arc spaces and Zen workspaces, each imported as a new Lilo space.
     var spaces: [ImportedSpace] = []
     /// Last session's open tabs (Safari, Firefox, Chromium), imported as unpinned tabs; Chromium tab groups are folders.
+    var archivedTabs: [ImportedBookmark] = []
     var openTabs: [ImportedBookmark] = []
     /// Last session's pinned tabs (Chromium, Firefox), imported as pinned tabs.
     var pinnedTabs: [ImportedBookmark] = []

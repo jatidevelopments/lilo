@@ -180,3 +180,5 @@ Datei: `~/.config/lilo-janis/rules.yaml`. Das Repo enthält keinen Swift-YAML-Pa
 - R-D2: `download` nutzt den WebKit-Download des Zielprofils, meldet den Fortschritt im Downloadbereich und liefert Pfad, ID, Status, Größe und SHA-256. Kollisionen erhalten ab `-2` einen Suffix.
 
 - R-B4-F1: Agententest liest einen verworfenen Tab über sein neu aufgebautes Dokument.
+
+- R-B1-F3: BrowserOS öffnet die neueste Sitzung und legt ältere, dort nicht mehr offene URLs im vorhandenen Tab-Archiv ab.
