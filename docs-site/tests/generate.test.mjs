@@ -175,10 +175,10 @@ test("a tool list the reader would only partly read fails", () => {
   const sources = Object.fromEntries(SOURCES.tools.map((name) => [name, read(name)]));
   assert.doesNotThrow(() => checkToolCount(tools, sources));
   const more = { ...sources, "Lilo/Agent/AgentMoreTools.swift": 'enum AgentMoreTools {\n    static let definitions: [ToolDefinition] = [\n        AgentTools.tool("new_tool", "x", [:]),\n    ]\n}\n' };
-  assert.throws(() => checkToolCount(tools, more), /Lilo\/Agent: 57 tool\(…\) definitions are in the code but the generator read 56 .+SOURCES\.tools/u);
+  assert.throws(() => checkToolCount(tools, more), new RegExp(`Lilo/Agent: 61 tool\\(…\\) definitions are in the code but the generator read 60 .+SOURCES\\.tools`, "u"));
   // Mid-line and one-line lists count too; a tool named in a description's text does not.
   const inline = { ...sources, "Lilo/Agent/AgentMoreTools.swift": 'let more = [Self.tool("a", "Calls tool(\\"b\\", x).", [:]), tool("c", """\n    Calls tool("d").\n    """, [:])]\n' };
-  assert.throws(() => checkToolCount(tools, inline), /Lilo\/Agent: 58 tool\(…\) definitions are in the code but the generator read 56/u);
+  assert.throws(() => checkToolCount(tools, inline), new RegExp(`Lilo/Agent: 62 tool\\(…\\) definitions are in the code but the generator read 60`, "u"));
   const twice = source.replace("static let definitions: [[String: Any]] = [", 'static let definitions: [[String: Any]] = [\n        AgentTools.tool("navigate", "dup", [:]),');
   assert.throws(() => mcpPartial([tools[0], tools[1], parseTools(twice, file)], summaries), /two tools are named "navigate"/u);
 });

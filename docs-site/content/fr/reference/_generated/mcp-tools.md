@@ -1,5 +1,32 @@
 ## Onglets et pages [#tabs-and-pages]
 
+### `notes_search` [#notes_search]
+
+Recherche dans les chemins et le contenu Markdown du coffre configuré.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `query` | `string` | oui | Texte à rechercher. |
+
+### `note_read` [#note_read]
+
+Lit un fichier Markdown du coffre à partir de son chemin relatif.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | oui | Chemin Markdown relatif au coffre. |
+
+### `note_write` [#note_write]
+
+Crée un fichier Markdown ou ajoute du texte à la fin après approbation. Réutilisez le même UUID si vous devez relancer l’écriture.
+
+| Paramètre | Type | Requis | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | oui | Chemin Markdown relatif au coffre. |
+| `text` | `string` | oui | Texte Markdown à écrire. |
+| `operationId` | `string` | oui | UUID à réutiliser pour la même écriture. |
+| `mode` | `string` : `create`, `append` | oui | Créer un fichier ou ajouter du texte à la fin. |
+
 ### `folder_create` [#folder_create]
 
 Crée un dossier et renvoie son identifiant ainsi que celui du lot enregistré.
@@ -121,6 +148,12 @@ Déplace des onglets vers un espace ou un dossier du même profil et renvoie l'i
 | `tabIds` | `array` de `integer` | oui |  |
 | `spaceId` | `string` | oui | Identifiant de l'espace de destination. |
 | `folderId` | `string` | non | Identifiant facultatif du dossier de destination. |
+
+### `context_summary` [#context_summary]
+
+Renvoie l’espace actif s’il est visible, les onglets ouverts accessibles et jusqu’à dix visites récentes dans des espaces non privés.
+
+Aucun paramètre.
 
 ### `tabs_list` [#tabs_list]
 
