@@ -180,6 +180,12 @@ final class BrowserContext {
         faviconService.storeForProfile = { [profileContexts] in profileContexts.existingContext(for: $0)?.favicons }
         installDownloadGapEventObservers()
         installTabGroupEventObserver()
+        // A parked tab can register a handler before any window finishes starting up.
+        engineFactory.beforeUnloadHandler = { [weak self] webView in
+            let engine = self?.windows.windowAndEngine(for: webView)?.engine
+                ?? self?.browserState.parkedEngine(forWebView: webView)
+            engine?.hasBeforeUnloadRegistration = true
+        }
         installTabShareRouting()
         if !ProcessInfo.isRunningUnderXCTest {
             let timer = DispatchSource.makeTimerSource(queue: .main)
