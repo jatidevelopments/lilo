@@ -1054,7 +1054,6 @@ extension AgentControl {
     }
 }
 
-
 extension MainWindowController {
     func scheduleAutomaticDedupe(_ tabId: UUID) {
         Task { @MainActor [weak self] in

@@ -555,8 +555,7 @@ final class MainWindowController: NSWindowController {
         if case let .createTab(spaceId, tab, _) = command, tab.kind == .web {
             context.agentControl.janisScheduleRule(for: tab.id)
             if let space = context.spaceManager?.space(with: spaceId), !space.isPrivate, space.autoDedupe == true {
-                if tab.url == nil { pendingBlankTabDedupe.insert(tab.id) }
-                else { scheduleAutomaticDedupe(tab.id) }
+                if tab.url == nil { pendingBlankTabDedupe.insert(tab.id) } else { scheduleAutomaticDedupe(tab.id) }
             }
         } else if case let .closeTab(_, tabId) = command {
             pendingBlankTabDedupe.remove(tabId)
