@@ -42,6 +42,8 @@ extension AgentControl {
             throw AgentToolError("Open a Lilo window.".localized, code: "needs_user")
         }
         let plan = StructurePlan()
+        let wholeBrowser = janisWholeBrowser(session)
+        let authorizedFolders = Set(session.folders.values)
         for step in steps {
             guard let operation = step["name"] as? String, let input = step["input"] as? [String: Any] else {
                 throw AgentToolError("Invalid structure step.".localized, code: "unsupported")
@@ -59,7 +61,9 @@ extension AgentControl {
                 throw AgentToolError("Invalid structure step.".localized, code: "unsupported")
             }
         }
-        let states = plan.staged.persistableSpaceTabStates().filter { plan.touched.contains($0.spaceId) }
+        let states = plan.staged.persistableSpaceTabStates().filter {
+            name == "structure_batch" || plan.touched.contains($0.spaceId)
+        }
         guard !states.isEmpty, let profileId = plan.profileId else { return plan.result }
         let expected = try coordinator.structureRevisions(for: Set(states.map(\.spaceId)), inProfile: profileId)
         let batchId = UUID()
@@ -71,7 +75,8 @@ extension AgentControl {
                     guard !self.janisStopped, !session.janisStopped, !session.connection.isClosed else {
                         throw AgentToolError("Agent actions are stopped", code: "needs_user")
                     }
-                    guard plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
+                    guard wholeBrowser == self.janisWholeBrowser(session), authorizedFolders == Set(session.folders.values),
+                          plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
                     return states
                 },
                 archives: { plan.archives },
@@ -83,6 +88,7 @@ extension AgentControl {
         } catch SessionPersistenceCoordinator.StructureReservationError.busy {
             throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)
         } catch SessionPersistenceCoordinator.StructureReservationError.staleSpace,
+                SessionPersistenceCoordinator.StructureReservationError.unavailableSpace,
                 SpaceTabStateStore.StructureWriteError.staleSpace {
             throw Self.janisStructureConflict
         }
@@ -405,9 +411,9 @@ extension AgentControl {
         let liveHost = context.browserState.liveHost(for: spaceId)
         let visibleIds = Set(janisVisibleSpaces(session).flatMap { $0.1 }.map(\.id))
         try plan.include(space, from: context.browserState)
-        let projected = plan.staged.structuralProjection(forSpace: spaceId)?.tabs.filter {
-            visibleIds.contains($0.id) && !$0.isClosed
-        } ?? []
+        let stagedTabs = plan.staged.structuralProjection(forSpace: spaceId)?.tabs ?? []
+        let projected = stagedTabs.filter { visibleIds.contains($0.id) && !$0.isClosed }
+            .map { context.browserState.runtimeOverlay.applied(to: $0) }
         let active = Set(context.windows.windows(showing: spaceId).compactMap { $0.tabManager.activeOpenTabId })
             .union([snapshot.spaceTab.state.activeTabId].compactMap { $0 })
         let candidates = projected.compactMap { tab -> (String, Tab)? in
@@ -473,7 +479,9 @@ extension AgentControl {
                 targets.allSatisfy { _, tab in
                     guard let (liveSpace, liveTab) = context.browserState.durableTab(for: tab.id) else { return false }
                     let engine = context.browserState.liveEngine(forTab: tab.id)
-                    if archive { return !context.isBusy(liveTab, engine: engine) }
+                    if archive {
+                        return !context.isBusy(context.browserState.runtimeOverlay.applied(to: liveTab), engine: engine)
+                    }
                     return !context.browserState.displayedTabIds.contains(tab.id)
                         && context.browserState.space(id: liveSpace)?.interactionStates[tab.id] == nil
                         && engine?.isFormDirty != true
