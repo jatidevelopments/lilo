@@ -70,6 +70,20 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
+    func testTabsCloseRejectsTheWholeListWhenOneTabHasUnsavedInput() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let clean = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#clean"), activate: false))
+        let dirty = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#dirty")))
+        let engine = try XCTUnwrap(context.browserState.liveEngine(forTab: dirty.id))
+        engine.isFormDirty = true
+        let rejected = await client.callTool("tabs_close", ["tabIds": [control.number(for: clean.id), control.number(for: dirty.id)]])
+        XCTAssertEqual(rejected.meta["lilo/errorCode"] as? String, "conflict")
+        XCTAssertNotNil(rejected.meta["lilo/nextStep"])
+        XCTAssertEqual(context.browserState.durableTab(for: clean.id)?.1.isClosed, false)
+        XCTAssertEqual(context.browserState.durableTab(for: dirty.id)?.1.isClosed, false)
+    }
+
     func testTabsMoveRejectsAnotherProfile() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")

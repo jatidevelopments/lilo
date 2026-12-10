@@ -11,6 +11,7 @@ extension AgentControl {
         var result: [String: String] = [:]
         var previous: [UUID: SpaceTabState] = [:]
         var checks: [() -> Bool] = []
+        var closeChecks: [() throws -> Void] = []
 
         func include(_ space: Space, from live: BrowserStateStore) throws {
             guard !space.isPrivate, profileId == nil || profileId == space.profileId else {
@@ -85,6 +86,7 @@ extension AgentControl {
                         throw AgentToolError("Agent actions are stopped", code: "needs_user")
                     }
                     guard authorized(), plan.checks.allSatisfy({ $0() }) else { throw Self.janisStructureConflict }
+                    try plan.closeChecks.forEach { try $0() }
                     return states
                 },
                 archives: { plan.archives },
@@ -502,6 +504,16 @@ extension AgentControl {
                 plan.archives.append(.init(spaceId: space.id, url: url, title: tab.title))
             }
             try staged.mutate(.closeTab(spaceId: space.id, tabId: tab.id))
+        }
+        plan.closeChecks.append {
+            for (_, tab) in targets {
+                guard let (_, durable) = context.browserState.durableTab(for: tab.id) else { continue }
+                if context.browserState.runtimeOverlay.applied(to: durable).hasUnsavedFormData
+                    || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
+                    throw AgentToolError("Tab has unsaved input.".localized, code: "conflict",
+                                         nextStep: "Save the input in Lilo, then retry.".localized)
+                }
+            }
         }
         if dedupe || archive {
             plan.checks.append {
