@@ -36,3 +36,7 @@ Eigene Eingriffe in Lilo-Dateien tragen den Kommentar `janis:`. Spec: `~/Vault/d
 | `app` in der Allowlist von `browser_config` | `AgentBrowserConfig.swift`, Test | sonst lässt der Allowlist-Filter das neue Feld fallen |
 | Deckel-Einfrieren verschont Apple-Apps im Prozessbaum eines Ziels | `SystemLidActions.swift` | BrowserOS startet Apples `PasswordManagerBrowserExtensionHelper` als Kind; Lilo hätte ihn mit eingefroren (Upstream-Fehler, Kandidat für R-F4) |
 | Bridge-Typecheck nutzt nur eigene `@types` | `Lilo/Extensions/bridge-src/tsconfig.json` | ein `~/node_modules` mit `@types/mocha` brach `make bootstrap` (Kandidat für R-F4) |
+
+## Bekannte rote Tests (umgebungsbedingt)
+
+`PageSnapshotServiceRegionSelectionTests.testTheCaptureIsWhatWasSelectedOnAZoomedScrolledPage`, `AgentDevToolsTests.testCallRacingReleaseLeavesNoOverride`, `AgentDevToolsTests.testEmulationEndsWithTheTab` erwarten einen Retina-Hauptbildschirm (Faktor 2). Mit dem Samsung C49 (Faktor 1) als Hauptbildschirm sind sie rot, im ersten vollen Lauf (Retina) waren sie grün. Nicht vom Fork verursacht.
