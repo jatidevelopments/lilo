@@ -9,7 +9,7 @@ final class AgentFetchRunTests: AgentToolTestCase {
             let cookie = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("cookie:") }.map { String($0.dropFirst(7)) } ?? ""
             if request.hasPrefix("GET /api ") {
                 guard let body = try? JSONSerialization.data(withJSONObject: ["cookie": cookie.trimmingCharacters(in: .whitespaces)]) else {
-                    return ("500 Internal Server Error", [:], Data())
+                    return ("500 Internal Server Error", [], Data())
                 }
                 return ("200 OK", ["Content-Type: application/json", "Set-Cookie: server=secret"], body)
             }

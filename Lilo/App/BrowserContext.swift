@@ -371,9 +371,6 @@ final class BrowserContext {
         self.spaceManager = spaceManager
         spaceManager.loadSpaces(startupSnapshot.spaces)
         spaceManager.delegate = self
-        if spaceManager.spaces.isEmpty, let personal = profileManager.defaultProfile {
-            try spaceManager.createHomeSpace(for: personal.id)
-        }
         if !ProcessInfo.isRunningUnderXCTest { provisionJanisProfiles() }
         restoreTabArchive(bootstrap.tabArchive)
         // After the state above: the alert's modal loop runs queued work that reads it.
@@ -399,6 +396,10 @@ final class BrowserContext {
             Self.logger.error("personal profile rename failed: \(error.localizedDescription, privacy: .public)")
         }
         do {
+            // janis: Home first, as session restore would make it, so Work never becomes the first Space.
+            if spaceManager.spaces.isEmpty, let personal = profileManager.defaultProfile {
+                _ = try spaceManager.createHomeSpace(for: personal.id)
+            }
             let workId = settingsStore.get(JanisAgentPolicy.workKey).flatMap(UUID.init(uuidString:))
             let work = try profileManager.profiles.first(where: { $0.id == workId }) ?? profileManager.createProfile(name: "Work".localized)
             if work.id != workId { settingsStore.set(JanisAgentPolicy.workKey, value: work.id.uuidString) }
