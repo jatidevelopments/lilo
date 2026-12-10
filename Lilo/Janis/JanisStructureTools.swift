@@ -89,7 +89,9 @@ extension AgentControl {
                 },
                 archives: { plan.archives },
                 publish: {
-                    if !plan.archives.isEmpty { context.deliverJanisArchives(profileId: profileId) }
+                    if !plan.archives.isEmpty, !context.deliverJanisArchives(profileId: profileId) {
+                        plan.result["archivePending"] = "true"
+                    }
                     for publish in plan.publications { publish() }
                 }
             )
@@ -132,6 +134,7 @@ extension AgentControl {
                     context.browserState.spaceTabState(forSpace: entry.spaceId).map { (entry.spaceId, $0) }
                 })
                 var restored: [(spaceId: UUID, state: SpaceTabState)] = []
+                var result = ["batchId": batchId.uuidString]
                 try await coordinator.persistStructureBatch(
                     id: batchId, owner: owner, expected: expected, inProfile: profileId,
                     previous: previous, undo: record,
@@ -163,7 +166,9 @@ extension AgentControl {
                         return restored
                     },
                     publish: {
-                        if !record.archiveIds.isEmpty { context.deliverJanisArchives(profileId: profileId) }
+                        if !record.archiveIds.isEmpty, !context.deliverJanisArchives(profileId: profileId) {
+                            result["archivePending"] = "true"
+                        }
                         for entry in restored {
                             guard let destination = manager.space(with: entry.spaceId) else { continue }
                             for tabId in SpaceTab(spaceId: entry.spaceId, state: entry.state).index.tabIds {
@@ -181,7 +186,7 @@ extension AgentControl {
                         context.agentControl.refreshControlledTabs()
                     }
                 )
-                return ["batchId": batchId.uuidString]
+                return result
             }
         } catch SessionPersistenceCoordinator.StructureReservationError.busy {
             throw AgentToolError("The sidebar is busy".localized, code: "busy", nextStep: "Retry after the sidebar drag ends.".localized)

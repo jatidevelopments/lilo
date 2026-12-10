@@ -92,8 +92,9 @@ extension BrowserContext {
 
     // SQLite records delivery in the tab-removal transaction. Replay by entry ID if
     // the process stopped after writing the archive but before acknowledging delivery.
-    func deliverJanisArchives(profileId: UUID) {
-        guard let dbManager else { return }
+    @discardableResult
+    func deliverJanisArchives(profileId: UUID) -> Bool {
+        guard let dbManager else { return false }
         do {
             let store = try SpaceTabStateStore(dbPool: dbManager.pool(for: profileId))
             try store.deliverPendingArchives { entries, removals in
@@ -109,12 +110,23 @@ extension BrowserContext {
                 let url = Self.tabArchiveURL(appSupportDirectory)
                 try Self.tabArchiveQueue.sync {
                     try JSONEncoder().encode(persistent).write(to: url, options: .atomic)
+                    let file = try FileHandle(forWritingTo: url)
+                    try file.synchronize()
+                    try file.close()
+                    // Sync the directory entry created by the atomic rename as well.
+                    let directory = try FileHandle(forReadingFrom: url.deletingLastPathComponent())
+                    defer { try? directory.close() }
+                    guard fsync(directory.fileDescriptor) == 0 else {
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
                 }
                 savedTabArchive = persistent
                 tabArchive = archive
             }
+            return true
         } catch {
             Self.logger.error("Janis archive delivery failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 

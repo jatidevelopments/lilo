@@ -315,6 +315,23 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertNotEqual(context.browserState.durableTab(for: tab.id)?.1.isClosed, false)
     }
 
+    func testArchiveWriteFailureReportsPendingAndCanBeReplayed() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let path = URL(fileURLWithPath: context.appSupportDirectory).appendingPathComponent("ArchivedTabs.json")
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank#pending"), activate: false))
+        let archived = await client.callTool("tabs_archive", ["tabIds": [control.number(for: tab.id)]])
+        XCTAssertFalse(archived.isError, archived.text)
+        let result = try JSONSerialization.jsonObject(with: Data(archived.text.utf8)) as? [String: String]
+        XCTAssertEqual(result?["archivePending"], "true")
+        XCTAssertFalse(context.tabArchive.entries.contains { $0.url == tab.url })
+        try FileManager.default.removeItem(at: path)
+        XCTAssertTrue(context.deliverJanisArchives(profileId: space.profileId))
+        XCTAssertTrue(context.tabArchive.entries.contains { $0.url == tab.url })
+    }
+
     func testTabsDedupeIgnoresFragmentsAndPreservesPinnedTabs() async throws {
         let client = try AgentTestClient(path: socketURL)
         _ = await client.initialize(name: "Codex")
