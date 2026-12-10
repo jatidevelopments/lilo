@@ -159,7 +159,14 @@ extension AgentControl {
                                     throw Self.janisStructureConflict
                                 }
                             }
-                            current.tree = try Self.janisUndoTree(before: entry.before.tree, after: entry.after.tree, current: current.tree)
+                            let restoredTree = try Self.janisUndoTree(
+                                before: entry.before.tree, after: entry.after.tree, current: current.tree
+                            )
+                            let restoredProtectedFolders = restoredTree.janisProtectedFolders
+                            guard current.tree.janisProtectedFolders.allSatisfy({ restoredProtectedFolders[$0.key] == $0.value }) else {
+                                throw Self.janisStructureConflict
+                            }
+                            current.tree = restoredTree
                             let original = SpaceTab(spaceId: entry.spaceId, state: entry.before)
                             for tabId in original.index.tabIds {
                                 if let owner = context.browserState.owningSpaceId(forTab: tabId), !spaceIds.contains(owner),
@@ -771,6 +778,18 @@ private extension StoredSidebarTree {
             }
         }
         return (pinned + unpinned + bookmarked).flatMap(tabs)
+    }
+
+    var janisProtectedFolders: [UUID: StoredFolder] {
+        var result: [UUID: StoredFolder] = [:]
+        func visit(_ nodes: [StoredSidebarNode]) {
+            for case let .folder(folder) in nodes {
+                if folder.lock != nil { result[folder.id] = folder }
+                visit(folder.children)
+            }
+        }
+        visit(pinned + unpinned + bookmarked)
+        return result
     }
 
     var janisLockedTabIds: Set<UUID> {
