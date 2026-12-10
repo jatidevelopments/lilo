@@ -658,13 +658,13 @@ final class AgentFoldersTests: AgentToolTestCase {
     func testReadingDiscardedTabWaitsForItsReplacementDocument() async throws {
         let tab = try await agentTab(showing: "<button>Read after wake</button>")
         let id = try tabId(of: tab)
-        window.switchToSpace(try XCTUnwrap(agentsSpaceId))
+        let owner = try XCTUnwrap(context.browserState.owningSpaceId(forTab: id))
+        XCTAssertTrue(context.windows.windows(showing: owner).isEmpty)
         let first = await client.callTool("read_page", ["tabId": tab])
         let range = try XCTUnwrap(first.text.range(of: #"ref_[0-9]+"#, options: .regularExpression))
         let oldRef = String(first.text[range])
         let previous = try engine(forTab: tab)
-        _ = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "about:blank")))
-        window.tabManager.discardEngines([id])
+        context.browserState.discardParkedEngines([id], spaceId: owner) { context.discardEngine($0) }
         XCTAssertNil(context.browserState.liveEngine(forTab: id))
 
         let reply = await client.callTool("read_page", ["tabId": tab])
