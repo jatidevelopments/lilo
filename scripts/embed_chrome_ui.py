@@ -16,8 +16,9 @@ catalog_count = sum(name.endswith(".json") for name in os.listdir(catalog_dir))
 max_embedded_bytes = 2_044_393 + max(0, catalog_count - 6) * 280_000
 # The part of it loaded before the chrome's first frame, which every launch parses.
 # Includes script-aware locale resolution and registration; catalogs stay deferred.
-# The device toolbar adds 1.1 KB to the first frame, measured on 2026.12.06.
-max_first_frame_bytes = 589_369 + max(0, catalog_count - 6) * 128
+# The device toolbar adds 1.1 KB to the first frame, measured on 2026.12.06; this fork keeps its
+# earlier limit and pays for it by deferring the onboarding copy to the chunk that shows it.
+max_first_frame_bytes = 588_242 + max(0, catalog_count - 6) * 128
 
 mime_types = {
     ".html": "text/html",
