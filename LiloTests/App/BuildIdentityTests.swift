@@ -19,6 +19,13 @@ final class BuildIdentityTests: XCTestCase {
         setenv("LILO_APP_SUPPORT_DIR", "/tmp/lilo-elsewhere", 1)
         XCTAssertEqual(BuildIdentity.appSupportDirectory, "/tmp/lilo-elsewhere")
 
+        // A fresh isolated profile gets its Downloads folder, or the first download is cancelled.
+        let fresh = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        setenv("LILO_APP_SUPPORT_DIR", fresh.path, 1)
+        var isFolder: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: BuildIdentity.defaultDownloadsDirectory.path, isDirectory: &isFolder) && isFolder.boolValue)
+
         // The Debug app ships only its own launch daemon, the one PowerHelperIdentity registers.
         let daemons = Bundle.main.bundleURL.appending(path: "Contents/Library/LaunchDaemons")
         guard FileManager.default.fileExists(atPath: daemons.path) else { throw XCTSkip("the launch daemons ship only in the Xcode-built app") }

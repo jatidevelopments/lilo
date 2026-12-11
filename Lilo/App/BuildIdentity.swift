@@ -22,9 +22,12 @@ enum BuildIdentity {
     }
 
     /// ~/Downloads, or Downloads inside LILO_APP_SUPPORT_DIR: an isolated run never writes to the user's folders.
+    /// The isolated folder is made here: a fresh profile has none, and WebKit cancels a download into a missing folder.
     static var defaultDownloadsDirectory: URL {
         if let override = ProcessInfo.processInfo.environment["LILO_APP_SUPPORT_DIR"], !override.isEmpty {
-            return URL(fileURLWithPath: override, isDirectory: true).appendingPathComponent("Downloads", isDirectory: true)
+            let downloads = URL(fileURLWithPath: override, isDirectory: true).appendingPathComponent("Downloads", isDirectory: true)
+            try? FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+            return downloads
         }
         return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
     }
