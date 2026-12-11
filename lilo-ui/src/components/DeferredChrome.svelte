@@ -2,6 +2,7 @@
      App.svelte once showDeferredChrome flips at visual-ready). Store init lives in stores/init.ts,
      so bridge events arriving before this chunk mounts are captured and render on mount. -->
 <script lang="ts">
+  import "../lib/i18n/onboardingCatalog";
   import CommandBar from "./commandbar/CommandBar.svelte";
   import OnboardingShell from "./onboarding/OnboardingShell.svelte";
   import ContextTips from "./onboarding/ContextTips.svelte";

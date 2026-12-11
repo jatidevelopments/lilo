@@ -1,5 +1,5 @@
 <script lang="ts">
-  import "../../lib/i18n/onboardingImportCatalog";
+  import "../../lib/i18n/onboardingCatalog";
   import { untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { getFormatLocale, t } from "../../lib/i18n/state.svelte";

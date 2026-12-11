@@ -52,10 +52,9 @@ function stripNativeStringsPlugin(): Plugin {
 			if (!id.endsWith("/i18n/locales/en.json?raw")) return null;
 			const { whatsNew, agents, settings, onboarding, spaceEditor } = JSON.parse(readFileSync(id.slice(0, -4), "utf8"));
 			delete whatsNew.releases;
-			const { title: _title, count: _count, ...importCopy } = onboarding.import;
 			const spaceCleanupCopy = Object.fromEntries(Object.entries(spaceEditor).filter(([key]) => isSpaceCleanupKey(key)));
 			return `export default ${JSON.stringify(JSON.stringify({
-				whatsNew, agents, settings, onboarding: { import: importCopy }, spaceEditor: spaceCleanupCopy,
+				whatsNew, agents, settings, onboarding, spaceEditor: spaceCleanupCopy,
 			}))}`;
 		},
 		transform(code, id) {
@@ -66,8 +65,9 @@ function stripNativeStringsPlugin(): Plugin {
 				delete catalog.whatsNew;
 				delete catalog.agents;
 				delete catalog.settings;
+				// The import's counts are read by the onboarding store, which the first frame loads.
 				const { title, count } = catalog.onboarding.import;
-				catalog.onboarding.import = { title, count };
+				catalog.onboarding = { import: { title, count } };
 				for (const key of Object.keys(catalog.spaceEditor)) {
 					if (isSpaceCleanupKey(key)) delete catalog.spaceEditor[key];
 				}
