@@ -426,6 +426,28 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertTrue(target.tabIds(inFolder: app.id).contains(tab.id))
     }
 
+    func testRuleRecreatesItsFolderAfterTheFolderWentWithItsLastTab() async throws {
+        let manager = try XCTUnwrap(context.spaceManager)
+        let destination = try manager.createSpace(name: "Code", profileId: space.profileId)
+        let file = try rulesFile("""
+        - url: "*github.com"
+          space: "Code"
+          folder: "GitHub"
+        """)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(context.browserState.structuralProjection(forSpace: destination.id)?.folders.isEmpty ?? true)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        let tab = try XCTUnwrap(window.createTabStateFirst(url: URL(string: "https://github.com/lilo"), activate: false))
+        while context.browserState.owningSpaceId(forTab: tab.id) != destination.id, clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(20))
+        }
+        let folders = try XCTUnwrap(context.browserState.structuralProjection(forSpace: destination.id)?.folders)
+        XCTAssertEqual(folders.map(\.name), ["GitHub"])
+        let target = try XCTUnwrap(context.browserState.space(id: destination.id)?.spaceTab)
+        XCTAssertTrue(target.tabIds(inFolder: try XCTUnwrap(folders.first).id).contains(tab.id))
+    }
+
     private func rulesFile(_ body: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "lilo-rules-\(UUID()).yaml")
         try body.write(to: url, atomically: true, encoding: .utf8)

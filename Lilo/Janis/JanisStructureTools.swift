@@ -1032,19 +1032,34 @@ extension AgentControl {
         if context.browserState.space(id: destination.id) == nil {
             context.browserState.storeSpace(id: destination.id, snapshot: window.restoredSpaceSnapshot(for: destination))
         }
+        let plan = StructurePlan()
         var folderId: UUID?
         if let name = rule.folder {
             let folders = context.browserState.structuralProjection(forSpace: destination.id)?.folders.filter { $0.name == name } ?? []
-            guard folders.count == 1, let folder = folders.first else {
+            guard folders.count <= 1 else {
                 throw AgentToolError("Destination folder is unavailable".localized, code: "not_found",
                                      nextStep: "Fix rules.yaml.".localized)
             }
-            folderId = folder.id
+            if let folder = folders.first {
+                folderId = folder.id
+            } else {
+                // janis: a folder goes with its last tab, so a rule brings its folder back instead of failing.
+                let id = UUID()
+                try plan.include(destination, from: context.browserState)
+                guard let spaceTab = plan.staged.space(id: destination.id)?.spaceTab else { throw Self.janisStructureConflict }
+                let command = try Self.janisFolderCommand("folder_create", title: name, folderId: id, spaceTab: spaceTab)
+                try plan.staged.mutate(command)
+                plan.touched.insert(destination.id)
+                plan.publications.append {
+                    let host = context.windows.windows(showing: destination.id).first ?? window
+                    _ = try? host.applyBrowserCommand(command, structureCommitted: true)
+                }
+                folderId = id
+            }
         }
         guard context.browserState.space(id: sourceId)?.spaceTab.protectingFolder(of: tabId) == nil else {
             throw Self.janisStructureConflict
         }
-        let plan = StructurePlan()
         try janisPlanPlacement([(source, tab)], destination: destination, folderId: folderId,
                                wholeBrowser: session.map { janisWholeBrowser($0) } ?? true,
                                allowedFolders: Set(session?.folders.values.map { $0 } ?? []), plan: plan, commander: window)
