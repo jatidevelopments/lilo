@@ -572,9 +572,7 @@ extension MainWindowController {
         bridgeRouter.register(handler: OnboardingBridgeHandler(settingsStore: settingsStore, bridgeRouter: bridgeRouter))
         bridgeRouter.register(handler: WhatsNewBridgeHandler(windowController: self))
 
-        bridgeRouter.register(handler: ImportBridgeHandler(bridgeRouter: bridgeRouter, holdExtensionTabs: { [weak self] in
-            self?.holdsExtensionTabsInBackground = $0
-        }, makeImporter: { [weak self] in
+        let makeImporter: () -> BrowserImporter = { [weak self] in
             BrowserImporter(sink: .init(
                 activeProfileId: { [weak self] in self?.profileContext?.profileId },
                 activeSpaceId: { [weak self] in self?.tabManager.currentSpaceId },
@@ -655,7 +653,11 @@ extension MainWindowController {
                 },
                 personalProfileId: { [weak self] in self?.context.profileManager?.defaultProfile?.id } // janis: BrowserOS target.
             ))
-        }))
+        }
+        janisMakeImporter = makeImporter
+        bridgeRouter.register(handler: ImportBridgeHandler(bridgeRouter: bridgeRouter, holdExtensionTabs: { [weak self] in
+            self?.holdsExtensionTabsInBackground = $0
+        }, makeImporter: makeImporter))
         // As in Chrome, a revoked permission stops what the origin's pages in this profile use: capture, location watches.
         settingsHandler.onSitePermissionRevoked = { [weak self] origin, type in
             guard let self, let profileId = profileContext?.profileId else { return }

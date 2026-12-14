@@ -213,7 +213,7 @@ extension BrowserContext {
         }
     }
 
-    /// Archives the top-level unpinned web tabs of the loaded Spaces left longer than their Space's
+    /// Archives the top-level unpinned web tabs (janis: and those in folders sorting rules fill) of the loaded Spaces left longer than their Space's
     /// delay, except one a window shows, a Space's active tab, and a busy one. Returns what it archived.
     @discardableResult
     func archiveIdleTabs(now: Date = Date()) -> [TabArchive.Entry] {
@@ -229,12 +229,16 @@ extension BrowserContext {
                 if let id { shown.insert(id) }
             }
         }
+        // janis: Tabs in the folders sorting rules fill go idle like loose tabs; the user's own folders keep theirs.
+        let placements = agentControl.janisSortingPlacements()
         for space in spaceManager.spaces where space.archiveAfterHours > 0 {
             guard let snapshot = browserState.space(id: space.id) else { continue }
+            let sortingFolders = Set(placements.filter { $0.space == space.name }.map(\.folder))
+            let kept = Self.janisTabsInKeptFolders(snapshot.spaceTab.state.tree.unpinned, sortingFolders: sortingFolders)
             let activeTabId = snapshot.spaceTab.state.activeTabId
             let cutoff = now.addingTimeInterval(-Double(space.archiveAfterHours) * 3600)
             let host = browserState.liveHost(for: space.id)
-            for (id, viewedAt) in snapshot.spaceTab.state.viewedAt where viewedAt < cutoff && id != activeTabId && !shown.contains(id) {
+            for (id, viewedAt) in snapshot.spaceTab.state.viewedAt where viewedAt < cutoff && id != activeTabId && !shown.contains(id) && !kept.contains(id) {
                 guard let stored = snapshot.spaceTab.tab(id: id), stored.kind == .web, let url = stored.url else { continue }
                 let tab = browserState.runtimeOverlay.applied(to: stored)
                 guard !isBusy(tab, engine: host?.engine(for: id) ?? snapshot.engines[id]) else { continue }
@@ -250,5 +254,22 @@ extension BrowserContext {
             }
         }
         return archived
+    }
+
+    /// janis: Ids of the tabs inside a folder no sorting rule names for this Space, a locked folder or a split, at any
+    /// depth: the idle sweep leaves them.
+    static func janisTabsInKeptFolders(_ nodes: [StoredSidebarNode], sortingFolders: Set<String>, kept: Bool = false) -> Set<UUID> {
+        var ids: Set<UUID> = []
+        for node in nodes {
+            switch node {
+            case let .tab(tab) where kept: ids.insert(tab.id)
+            case let .folder(folder):
+                ids.formUnion(janisTabsInKeptFolders(folder.children, sortingFolders: sortingFolders,
+                                                     kept: kept || folder.lock != nil || folder.isSplit
+                                                         || !sortingFolders.contains(folder.name)))
+            default: break
+            }
+        }
+        return ids
     }
 }

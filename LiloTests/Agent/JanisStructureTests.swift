@@ -452,6 +452,7 @@ final class JanisStructureTests: AgentToolTestCase {
         let url = FileManager.default.temporaryDirectory.appending(path: "lilo-rules-\(UUID()).yaml")
         try body.write(to: url, atomically: true, encoding: .utf8)
         control.janisRulesFileOverride = url
+        addTeardownBlock { JanisRules.placements = [] }
         return url
     }
 

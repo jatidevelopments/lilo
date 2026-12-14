@@ -92,6 +92,44 @@ final class TabArchiveTests: XCTestCase {
         XCTAssertTrue(openTabIds(window).contains(shown.id), "Never keeps every tab")
     }
 
+    // janis: Sorting rules fill folders, so their tabs go idle like loose tabs; the user's own folders keep theirs.
+    func testTabsInASortingRuleFolderAreArchivedAndTabsInTheUsersOwnFolderStay() throws {
+        let (window, space) = try makeWindow()
+        let rules = FileManager.default.temporaryDirectory.appending(path: "lilo-rules-\(UUID()).yaml")
+        try "- url: \"file://*\"\n  space: \"S\"\n  folder: \"Reports\"\n".write(to: rules, atomically: true, encoding: .utf8)
+        defer {
+            try? FileManager.default.removeItem(at: rules)
+            JanisRules.placements = []
+        }
+        window.context.agentControl.janisRulesFileOverride = rules
+        XCTAssertEqual(window.context.agentControl.janisSortingPlacements(), [.init(space: "S", folder: "Reports")])
+        _ = try openTab(window, "https://active.example/", activate: true)
+        func folder(_ name: String, _ first: Tab, _ second: Tab) throws {
+            try window.applyBrowserCommand(.groupTabs(spaceId: space.id, sourceTabId: first.id, targetTabId: second.id))
+            let tree = try XCTUnwrap(window.context.browserState.spaceTabState(forSpace: space.id)?.tree.unpinned)
+            let id = try XCTUnwrap(tree.compactMap { node -> StoredFolder? in
+                guard case let .folder(folder) = node, folder.children.contains(where: { $0.id == first.id }) else { return nil }
+                return folder
+            }.first)
+            try window.applyBrowserCommand(.updateFolder(spaceId: space.id, folderId: id.id, name: name, color: id.color,
+                                                         isCollapsed: id.isCollapsed))
+        }
+        let report = try openTab(window, "https://report.example/")
+        let reportPeer = try openTab(window, "https://report-peer.example/")
+        let own = try openTab(window, "https://own.example/")
+        let ownPeer = try openTab(window, "https://own-peer.example/")
+        try folder("Reports", report, reportPeer)
+        try folder("Mine", own, ownPeer)
+
+        window.context.archiveIdleTabs(now: Date().addingTimeInterval(13 * hour))
+
+        XCTAssertFalse(openTabIds(window).contains(report.id))
+        XCTAssertFalse(openTabIds(window).contains(reportPeer.id))
+        XCTAssertTrue(openTabIds(window).isSuperset(of: [own.id, ownPeer.id]))
+        XCTAssertEqual(Set(window.context.tabArchive.entries.map(\.url.absoluteString)),
+                       ["https://report.example/", "https://report-peer.example/"])
+    }
+
     func testAPrivateSpaceArchivesTooButKeepsItsArchiveOffTheDisk() async throws {
         let (window, space) = try makeWindow(isPrivate: true)
         _ = try openTab(window, "https://active.example/", activate: true)
@@ -320,7 +358,7 @@ final class SpaceTabArchiveClockTests: XCTestCase {
         session.setPinned(c.id, pinned: true)
         XCTAssertNil(session.state.viewedAt[c.id], "pinned tabs are never archived")
         session.groupTabs(sourceTabId: a.id, targetTabId: b.id)
-        XCTAssertTrue(session.state.viewedAt.isEmpty, "nor are tabs in folders")
+        XCTAssertTrue(session.state.viewedAt.isEmpty, "nor are tabs in folders no sorting rule fills")
     }
 
     func testATabWithoutAClockStartsItsClockOnLoad() throws {
@@ -335,5 +373,29 @@ final class SpaceTabArchiveClockTests: XCTestCase {
         let loaded = SpaceTab(spaceId: spaceId, state: state)
 
         XCTAssertGreaterThanOrEqual(loaded.state.viewedAt[tab.id] ?? .distantPast, loadedAt)
+    }
+
+    // janis: The sweep leaves a rule folder that is locked or a split, and a same-named folder in another Space.
+    func testTheSweepKeepsLockedSplitAndOtherSpacesFolders() {
+        func tab() -> (UUID, StoredSidebarNode) {
+            let stored = StoredTab(Tab(url: URL(string: "https://\(UUID().uuidString).example/"), title: "T", spaceId: UUID()))
+            return (stored.id, .tab(stored))
+        }
+        func folder(_ name: String, _ child: StoredSidebarNode, lock: FolderLock? = nil) -> StoredSidebarNode {
+            .folder(StoredFolder(id: UUID(), name: name, color: "#000000", isCollapsed: false, children: [child], lock: lock))
+        }
+        let (loose, looseNode) = tab()
+        let (sorted, sortedNode) = tab()
+        let (nested, nestedNode) = tab()
+        let (locked, lockedNode) = tab()
+        let (own, ownNode) = tab()
+        let tree = [looseNode, folder("Reports", sortedNode), folder("Reports", folder("Mine", nestedNode)),
+                    folder("Reports", lockedNode, lock: FolderLock(allowsBiometrics: false)), folder("Mine", ownNode)]
+
+        let kept = BrowserContext.janisTabsInKeptFolders(tree, sortingFolders: ["Reports"])
+        XCTAssertEqual(kept, [nested, locked, own])
+        XCTAssertFalse(kept.contains(loose) || kept.contains(sorted))
+        XCTAssertEqual(BrowserContext.janisTabsInKeptFolders(tree, sortingFolders: []), [sorted, nested, locked, own],
+                       "a Space no rule names keeps all its folders")
     }
 }

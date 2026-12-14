@@ -588,9 +588,11 @@ extension AgentControl {
                 let engine = context.browserState.liveEngine(forTab: tab.id)
                 let hasHistory = engine.map { $0.wkWebView.canGoBack || $0.wkWebView.canGoForward }
                     ?? (liveHost?.interactionState(for: tab.id) != nil)
+                // janis: A local report an agent opens again holds nothing of its own: the newer copy replaces it.
+                let report = tab.url?.isFileURL == true
                 return !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
-                    && JanisNotes.path(tab.url) == nil && tab.customTitle == nil && !tab.neverSleep && snapshot.interactionStates[tab.id] == nil
-                    && persistedStates[tab.id] == nil && !hasHistory
+                    && JanisNotes.path(tab.url) == nil && tab.customTitle == nil && !tab.neverSleep
+                    && (report || (snapshot.interactionStates[tab.id] == nil && persistedStates[tab.id] == nil && !hasHistory))
                     && engine?.isFormDirty != true
                     && plan.staged.space(id: spaceId)?.spaceTab.protectingFolder(of: tab.id) == nil
             }
@@ -954,11 +956,23 @@ extension AgentControl {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             janisRules.reload("")
         } catch {
+            JanisRules.placements = []
             return unsafe String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64(1))
         }
+        // An invalid file names no folders: the idle sweep then leaves every folder alone.
+        JanisRules.placements = janisRules.invalidLine == nil
+            ? Set(janisRules.rules.compactMap { rule in rule.folder.map { JanisRules.Placement(space: rule.space, folder: $0) } })
+            : []
         return janisRules.invalidLine.map {
             unsafe String(format: "rules.yaml line %lld: invalid rule or unreadable file".localized, Int64($0))
         }
+    }
+
+    /// The Space and folder pairs sorting rules fill: their tabs go idle like loose tabs. An unreadable rules file names none.
+    func janisSortingPlacements() -> Set<JanisRules.Placement> {
+        guard !ProcessInfo.isRunningUnderXCTest || janisRulesFileOverride != nil else { return [] }
+        _ = janisReadRules()
+        return JanisRules.placements
     }
 
     func janisExplainRules(_ input: [String: Any]) throws -> [String: Any] {

@@ -1,6 +1,20 @@
 import Foundation
+import os
 
 struct JanisRules {
+    struct Placement: Hashable, Sendable {
+        let space: String
+        let folder: String
+    }
+
+    /// The Space and folder pairs the last read rules fill. Tab-state repair runs off the main actor, so this lives here.
+    private static let sortingPlacements = OSAllocatedUnfairLock(initialState: Set<Placement>())
+    static var placements: Set<Placement> {
+        get { sortingPlacements.withLock { $0 } }
+        set { sortingPlacements.withLock { $0 = newValue } }
+    }
+    static var folderNames: Set<String> { Set(placements.map(\.folder)) }
+
     struct Rule: Equatable {
         let line: Int
         let patterns: [String: String]

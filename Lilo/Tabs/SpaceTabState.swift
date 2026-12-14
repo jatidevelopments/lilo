@@ -257,7 +257,7 @@ struct SpaceTabState: Codable, Sendable, Equatable {
     var activationHistory: [UUID]
     var tree: StoredSidebarTree
     /// When each open top-level unpinned tab was last left, or became one: the auto-archive clock.
-    /// Repair keeps exactly those tabs, a new one starting now.
+    /// Repair keeps exactly those tabs, a new one starting now. janis: tabs in folders a sorting rule fills count too.
     var viewedAt: [UUID: Date]
 
     init(
@@ -606,9 +606,21 @@ enum SpaceTabStateRepair {
 
         let now = Date()
         var viewedAt: [UUID: Date] = [:]
-        for case let .tab(tab) in tree.unpinned where !tab.isClosed {
-            viewedAt[tab.id] = state.viewedAt[tab.id] ?? now
+        // janis: Sorting rules put most tabs in folders, so tabs in a folder a rule fills keep a clock too. The user's own
+        // folders, splits and locked folders keep none, so a tab leaving one starts fresh as before.
+        let sortingFolders = JanisRules.folderNames
+        func clock(_ nodes: [StoredSidebarNode], inFolder: Bool) {
+            for node in nodes {
+                switch node {
+                case let .tab(tab) where !tab.isClosed && (!inFolder || (!tab.isPinned && !tab.isBookmarked)):
+                    viewedAt[tab.id] = state.viewedAt[tab.id] ?? now
+                case let .folder(folder) where !folder.isSplit && folder.lock == nil && sortingFolders.contains(folder.name):
+                    clock(folder.children, inFolder: true)
+                default: break
+                }
+            }
         }
+        clock(tree.unpinned, inFolder: false)
 
         return SpaceTabState(
             version: SpaceTabState.currentVersion,

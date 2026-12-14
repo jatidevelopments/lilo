@@ -176,6 +176,8 @@ final class MainWindowController: NSWindowController {
     var profileContext: ProfileContext?
     /// While its import runs and until its page closes, tabs extensions open on their own stay in the background.
     var holdsExtensionTabsInBackground = false
+    /// janis: The Import page's importer, kept so the `browser_import` agent tool runs the same import.
+    var janisMakeImporter: (() -> BrowserImporter)?
     /// Tabs this window's content area shows (the active tab, or every pane of its split).
     var displayedTabIds: Set<UUID> = []
     /// Selected tab another window shows, offered back through the content placeholder.

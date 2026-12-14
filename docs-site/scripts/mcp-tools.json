@@ -11,6 +11,7 @@
   "download": "Downloads an HTTP(S) file in the target tab’s profile and returns its ID, status, path, size and SHA-256 checksum.",
   "rules_explain": "Explains which sorting rules match and why the first one wins.",
   "rules_apply": "Applies the first matching rule to an accessible tab as a structure batch.",
+  "browser_import": "Imports bookmarks, tabs, history or cookies from another browser after the user allows it in a native sheet.",
   "checkpoint_create": "Saves the structure of one persistent profile.",
   "checkpoint_list": "Lists available checkpoints for a persistent profile.",
   "checkpoint_restore": "Restores a checkpoint as a structure batch and archives newer tabs.",

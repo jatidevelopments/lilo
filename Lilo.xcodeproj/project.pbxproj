@@ -98,6 +98,7 @@
 		235462B56C732BBCF5A69123 /* PowerHelperListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1612E7CB0B3577AD79CB1BF8 /* PowerHelperListener.swift */; };
 		23C94015C3A3C78D999970CB /* FirefoxReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34A9B1610C9483B1D981342 /* FirefoxReader.swift */; };
 		23D0E3EF924518EC6D2DAD84 /* ExtensionBackgroundPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B4870907772C4F74BBDA94 /* ExtensionBackgroundPreparer.swift */; };
+		23EEC5A097BE5E8558900E6E /* JanisImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3A68394B91F70E4E00BCCDA /* JanisImport.swift */; };
 		2411A4E1BCA83C7F9D685BE8 /* ACPConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 380EA58FDE9F1A1B3EF905D0 /* ACPConnection.swift */; };
 		245492795F640E3D34A269EB /* GapRouterStoreProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B372698E19B945C1C6562A90 /* GapRouterStoreProviderTests.swift */; };
 		24ED340B62981E217FEC0FA5 /* ClientCertificateChallengeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A614E35792F6C5E59AB4DFD /* ClientCertificateChallengeHandler.swift */; };
@@ -1348,6 +1349,7 @@
 		A30F3BB6CC9A85670AD815AA /* JanisNoteToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JanisNoteToolTests.swift; sourceTree = "<group>"; };
 		A3326D78F441CB8C649ED83F /* GeolocationBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeolocationBridgeTests.swift; sourceTree = "<group>"; };
 		A37F0047420C72EA77BB0C44 /* MainWindowController+ContextMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+ContextMenus.swift"; sourceTree = "<group>"; };
+		A3A68394B91F70E4E00BCCDA /* JanisImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JanisImport.swift; sourceTree = "<group>"; };
 		A3D45D8E559247BAE6A0BB6C /* MainWindowController+Input.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Input.swift"; sourceTree = "<group>"; };
 		A3D683A17B01E7A414F82772 /* ACPAgentCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ACPAgentCatalog.swift; sourceTree = "<group>"; };
 		A3DF2E77C29A4DD65C8F8519 /* TerminalCompletionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCompletionsTests.swift; sourceTree = "<group>"; };
@@ -3012,6 +3014,7 @@
 			isa = PBXGroup;
 			children = (
 				C5F7557A59F8BFB6296BBBB4 /* JanisAgentPolicy.swift */,
+				A3A68394B91F70E4E00BCCDA /* JanisImport.swift */,
 				196A9C259D107581D64C4CDF /* JanisNotes.swift */,
 				BEE7C70A5F192F36E1CB7F6F /* JanisNoteView.swift */,
 				80E44FCAD7A04D09DA5F3ED4 /* JanisPagePDF.swift */,
@@ -3431,6 +3434,7 @@
 				915349D682628DD47885DAA8 /* InteractionStateStore.swift in Sources */,
 				B9ECEACFB8360FFB6362D83C /* JSDialogPresenter.swift in Sources */,
 				ECA09F42B83D12D29C2A3DF3 /* JanisAgentPolicy.swift in Sources */,
+				23EEC5A097BE5E8558900E6E /* JanisImport.swift in Sources */,
 				487A46151E009B41D8D75B61 /* JanisNoteView.swift in Sources */,
 				6341A6E91F19C89928D0DA44 /* JanisNotes.swift in Sources */,
 				B78C2E52B2995A9F3C7DF0F5 /* JanisPagePDF.swift in Sources */,

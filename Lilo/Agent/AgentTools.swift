@@ -46,6 +46,11 @@ enum AgentTools {
         tool("tabs_dedupe", "Close older duplicate URLs in one Space, ignoring fragments.", [
             "spaceId": prop("string", "Space ID.")
         ], required: ["spaceId"]),
+        tool("browser_import", "Import bookmarks, tabs, history or cookies from another browser after the user allows it.", [
+            "source": prop("string", "Browser ID, browseros by default."),
+            "kinds": ["type": "array", "items": ["type": "string"], "description": "bookmarks, tabs, history, cookies; default the first three."],
+            "again": prop("boolean", "Repeat a BrowserOS import that already ran.")
+        ]),
         tool("rules_explain", "Explain the first matching sorting rule and any later matches.",
              ["url": prop("string", "Tab URL."), "title": prop("string", "Tab title.")], required: ["url"]),
         tool("rules_apply", "Apply the first matching sorting rule as a structure batch.",
@@ -543,6 +548,8 @@ enum AgentTools {
             let folder = BuildIdentity.defaultDownloadsDirectory.appendingPathComponent("lilo", isDirectory: true)
             let path = try await JanisPagePDF.save(view, in: folder)
             return [.text(json(["path": path.path]))]
+        case "browser_import":
+            return [.text(json(try await control.janisImportTool(arguments, session: session)))]
         case "rules_explain":
             return [.text(json(try control.janisExplainRules(arguments)))]
         case "rules_apply":
