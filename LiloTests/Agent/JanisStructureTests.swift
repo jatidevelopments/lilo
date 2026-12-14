@@ -530,4 +530,28 @@ final class JanisStructureTests: AgentToolTestCase {
         XCTAssertEqual(context.browserState.durableTab(for: pinned.id)?.1.isClosed, false)
         XCTAssertEqual(context.browserState.durableTab(for: newest.id)?.1.isClosed, false)
     }
+
+    // janis: Agents open the same local report again and again: the older copy closes, the one on screen stays.
+    func testTabsDedupeClosesAnOlderReportCopyButNeverTheOneOnScreen() async throws {
+        let client = try AgentTestClient(path: socketURL)
+        _ = await client.initialize(name: "Codex")
+        let fixture = try XCTUnwrap(context.spaceManager).createSpace(name: "Report fixture", profileId: space.profileId)
+        context.browserState.storeSpace(id: fixture.id, snapshot: window.restoredSpaceSnapshot(for: fixture))
+        let report = URL(fileURLWithPath: "/tmp/lilo-dedupe-report.html")
+        let older = try XCTUnwrap(window.createTabStateFirst(url: report, inSpace: fixture.id))
+        let shown = try XCTUnwrap(window.createTabStateFirst(url: report, inSpace: fixture.id))
+        let newest = try XCTUnwrap(window.createTabStateFirst(url: report, inSpace: fixture.id))
+        _ = try window.applyBrowserCommand(.activateTab(spaceId: fixture.id, tabId: newest.id))
+        context.browserState.displayedTabIds.insert(shown.id)
+        defer { context.browserState.displayedTabIds.remove(shown.id) }
+
+        let reply = await client.callTool("tabs_dedupe", ["spaceId": fixture.id.uuidString])
+
+        XCTAssertFalse(reply.isError, reply.text)
+        let result = try JSONSerialization.jsonObject(with: Data(reply.text.utf8)) as? [String: String]
+        XCTAssertEqual(result?["closed"], "1")
+        XCTAssertNotEqual(context.browserState.durableTab(for: older.id)?.1.isClosed, false)
+        XCTAssertEqual(context.browserState.durableTab(for: shown.id)?.1.isClosed, false)
+        XCTAssertEqual(context.browserState.durableTab(for: newest.id)?.1.isClosed, false)
+    }
 }

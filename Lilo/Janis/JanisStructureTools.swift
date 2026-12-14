@@ -554,6 +554,9 @@ extension AgentControl {
         try janisPlanDedupe(space: space, visibleIds: Set(tabs.map(\.id)), plan: plan, commander: commander)
     }
 
+    /// janis: A local report an agent opens again holds nothing of its own: the newer copy replaces it, history and all.
+    static func janisIsReport(_ tab: Tab) -> Bool { tab.url?.isFileURL == true }
+
     private static func janisDedupeKey(_ url: URL?) -> String? {
         guard let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
         components.fragment = nil
@@ -588,9 +591,8 @@ extension AgentControl {
                 let engine = context.browserState.liveEngine(forTab: tab.id)
                 let hasHistory = engine.map { $0.wkWebView.canGoBack || $0.wkWebView.canGoForward }
                     ?? (liveHost?.interactionState(for: tab.id) != nil)
-                // janis: A local report an agent opens again holds nothing of its own: the newer copy replaces it.
-                let report = tab.url?.isFileURL == true
-                return !active.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
+                let report = Self.janisIsReport(tab)
+                return !active.contains(tab.id) && !context.browserState.displayedTabIds.contains(tab.id) && !tab.isPinned && !tab.isBookmarked && !tab.hasUnsavedFormData
                     && JanisNotes.path(tab.url) == nil && tab.customTitle == nil && !tab.neverSleep
                     && (report || (snapshot.interactionStates[tab.id] == nil && persistedStates[tab.id] == nil && !hasHistory))
                     && engine?.isFormDirty != true
@@ -626,7 +628,8 @@ extension AgentControl {
         plan.touched.formUnion(targets.map { $0.0.id })
         for (space, tab) in targets {
             if dedupe, let snapshot = context.browserState.space(id: space.id),
-               context.browserState.displayedTabIds.contains(tab.id) || snapshot.interactionStates[tab.id] != nil
+               context.browserState.displayedTabIds.contains(tab.id)
+                   || (!Self.janisIsReport(tab) && snapshot.interactionStates[tab.id] != nil)
                    || context.browserState.liveEngine(forTab: tab.id)?.isFormDirty == true {
                 throw AgentToolError("The tab list changed".localized, code: "conflict",
                                      nextStep: "Load the current tab list.".localized)
@@ -668,7 +671,7 @@ extension AgentControl {
                         && !context.browserState.displayedTabIds.contains(tab.id)
                         && space?.spaceTab.state.activeTabId != tab.id
                         && space?.spaceTab.protectingFolder(of: tab.id) == nil
-                        && space?.interactionStates[tab.id] == nil
+                        && (Self.janisIsReport(current) || space?.interactionStates[tab.id] == nil)
                         && engine?.isFormDirty != true
                 }
             }
